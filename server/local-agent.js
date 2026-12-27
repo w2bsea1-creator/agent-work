@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { executeTool, workspaceChanges } from "./tools.js";
+import { isFolderTextRequest } from "../shared/folder-intent.js";
 
 const website = `<!doctype html>
 <html lang="en">
@@ -174,6 +175,17 @@ function overview(file) {
   return `### File overview: ${file.path}\n\n- **${words} words** across **${file.content.split(/\r?\n/).length} lines**.${headings.length ? `\n- **Sections:** ${headings.join(", ")}.` : ""}${prose.length ? `\n\n${prose.map((line) => `> ${line.slice(0, 240)}`).join("\n")}` : ""}`;
 }
 
+const FOLDER_TEXT_LIMIT = 18_000;
+const FOLDER_FILE_LIMIT = 20;
+
+function fileText(path, content, truncated = false) {
+  const backticks = content.match(/`+/g) || [];
+  const fence = "`".repeat(
+    Math.max(3, ...backticks.map((value) => value.length + 1)),
+  );
+  return `### ${path}\n\n${content ? `${fence}text\n${content}${content.endsWith("\n") ? "" : "\n"}${fence}` : "(empty file)"}${truncated ? "\n\nText was shortened to fit the chat preview." : ""}`;
+}
+
 function arithmetic(prompt) {
   const match = prompt.match(
     /^(?:what is|calculate|compute|solve)?\s*(-?\d+(?:\.\d+)?\s*[+\-*/]\s*-?\d+(?:\.\d+)?)(?:\s*\?)?$/i,
@@ -277,6 +289,80 @@ export async function runLocalAgent({
       const path =
         explicitPath(task) ||
         (attached && /attached/i.test(task) ? attached : null);
+      if (isFolderTextRequest(task) && !path) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to read the folder.",
+          );
+          continue;
+        }
+        if (
+          !config.folderId &&
+          /\b(?:folders?|directories|directory)\b|فولڈر/i.test(task)
+        ) {
+          text(
+            "No folder is selected in this tab. Click **Open folder** in the sidebar or **Import a copy** in Files, choose your folder, then ask me to show its text.",
+          );
+          completed += 1;
+          continue;
+        }
+        const listing = await call("list_files", {
+          path: folderPath(task) || ".",
+          depth: config.folderId ? 6 : 5,
+        });
+        const files = listing.entries
+          .filter((entry) => entry.type === "file")
+          .sort((left, right) => left.path.localeCompare(right.path));
+        if (!files.length) {
+          text(
+            "The selected folder has no readable text files. It may be empty, or its files were skipped because they are binary, protected, or over the size limit.",
+          );
+          completed += 1;
+          continue;
+        }
+        let remaining = FOLDER_TEXT_LIMIT;
+        const shown = [],
+          unread = [];
+        const perFile =
+          files.length === 1
+            ? FOLDER_TEXT_LIMIT
+            : Math.max(
+                500,
+                Math.floor(
+                  FOLDER_TEXT_LIMIT / Math.min(files.length, FOLDER_FILE_LIMIT),
+                ),
+              );
+        for (const entry of files) {
+          if (shown.length >= FOLDER_FILE_LIMIT || remaining <= 0) {
+            unread.push(entry.path);
+            continue;
+          }
+          const limit = Math.min(perFile, remaining);
+          try {
+            const data = await call("read_file", {
+              path: entry.path,
+              max_chars: limit,
+            });
+            shown.push(fileText(data.path, data.content, data.truncated));
+            remaining -= data.content.length;
+          } catch {
+            unread.push(entry.path);
+          }
+        }
+        const note = unread.length
+          ? `\n\nShowing ${shown.length} of ${files.length} text files. ${unread
+              .slice(0, 8)
+              .map((name) => `\`${name}\``)
+              .join(
+                ", ",
+              )}${unread.length > 8 ? ` and ${unread.length - 8} more` : ""} were not shown. Ask me to read a specific file for its full text.`
+          : shown.some((item) => item.includes("Text was shortened"))
+            ? "\n\nAsk me to read a specific file for its full text."
+            : "";
+        text(`### Folder text\n\n${shown.join("\n\n")}${note}`);
+        completed += 1;
+        continue;
+      }
       const list =
         /\b(list|show|explore|view|display)\b.*\b(files|folders?|workspace)\b|\b(files|folders?|workspace)\b.*\b(list|show|explore)\b|^ls(?:\s|$)/i.test(
           task,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isFolderTextRequest } from "../shared/folder-intent.js";
 import {
   Activity,
   ArrowDown,
@@ -718,6 +719,7 @@ export default function App() {
     if (!value || streaming || uploading || folderBusy) return;
     const current = active;
     const selectedFolder = folderRef.current;
+    if (!selectedFolder && isFolderTextRequest(value)) setPanel("files");
     let history = current?.messages || [];
     if (regenerate) {
       const lastUser = [...history]
@@ -1585,6 +1587,14 @@ export default function App() {
                 onImportFolder={importFolderPicker}
                 onCloseFolder={closeFolder}
                 onDownloadFolder={downloadSelectedFolder}
+                onReadFolder={() => {
+                  setPanel(null);
+                  send(
+                    "Read the text from all files in the selected folder",
+                    false,
+                    "agent",
+                  );
+                }}
                 onRetryFolder={retryFolderSync}
                 activity={activity}
               />

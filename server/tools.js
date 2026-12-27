@@ -44,6 +44,10 @@ export const definitions = [
       type: "object",
       properties: {
         path: { type: "string", description: "Relative file path." },
+        max_chars: {
+          type: "integer",
+          description: "Optional maximum characters to return for a preview.",
+        },
       },
       required: ["path"],
     },
@@ -443,11 +447,22 @@ export async function executeTool(name, args = {}, config, signal) {
         args.depth,
         { folder: Boolean(config.folderId) },
       );
-    case "read_file":
-      return readFile(
+    case "read_file": {
+      const data = await readFile(
         config.workspace,
         config.folderId ? folderPath(args.path) : args.path,
       );
+      if (config.folderId && data.content.includes("\0"))
+        throw new Error("Binary files are not supported in folder access.");
+      const limit = Number(args.max_chars);
+      if (Number.isInteger(limit) && limit > 0 && data.content.length > limit)
+        return {
+          ...data,
+          content: data.content.slice(0, limit),
+          truncated: true,
+        };
+      return data;
+    }
     case "write_file": {
       const result = await writeFile(
         config.workspace,

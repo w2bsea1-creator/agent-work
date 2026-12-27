@@ -4,9 +4,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import { getConfig, publicConfig } from "../server/config.js";
 import { validateRequest, runAgent } from "../server/agent.js";
 import { ensureWorkspace } from "../server/workspace.js";
+import {
+  deleteImportedFolder,
+  folderConfig,
+  importFolder,
+} from "../server/folders.js";
 import { parseSafeCommand, runCommand, modelTools } from "../server/tools.js";
 
 async function temporary(t) {
@@ -199,6 +205,115 @@ test("local agent summarizes files and respects disabled tools", async (t) => {
     false,
   );
   assert.match(disabled.items[0].data.text, /disabled/);
+});
+
+test("local agent reads selected folder text from Roman Urdu requests and answers in English", async (t) => {
+  const root = await temporary(t);
+  const config = folderConfig(
+    getConfig({ AGENT_WORKSPACE: root }),
+    randomUUID(),
+  );
+  t.after(() => deleteImportedFolder(config.workspace));
+  await importFolder(config.workspace, [
+    { path: "notes.txt", content: "Folder text from the user" },
+    { path: "src/index.js", content: "console.log('selected folder')" },
+  ]);
+  const log = events();
+  await runAgent({
+    messages: [
+      {
+        role: "user",
+        content: "yr jo folder add kiya hay na iss ka text yahan likh",
+      },
+    ],
+    mode: "agent",
+    enabled: ["files"],
+    config,
+    emit: log.emit,
+  });
+  assert.deepEqual(
+    log.items
+      .filter((event) => event.type === "tool_start")
+      .map((event) => event.data.name),
+    ["list_files", "read_file", "read_file"],
+  );
+  const output = log.items
+    .filter((event) => event.type === "token")
+    .map((event) => event.data.text)
+    .join("");
+  assert.match(output, /Folder text/);
+  assert.match(output, /Folder text from the user/);
+  assert.match(output, /selected folder/);
+  assert.doesNotMatch(output, /I can carry out workspace tasks/);
+});
+
+test("local agent clearly asks for a folder when none is selected", async (t) => {
+  const root = await temporary(t);
+  const log = events();
+  await runAgent({
+    messages: [
+      {
+        role: "user",
+        content: "yr jo folder add kiya hay na iss ka text yahan likh",
+      },
+    ],
+    mode: "agent",
+    enabled: ["files"],
+    config: getConfig({ AGENT_WORKSPACE: root }),
+    emit: log.emit,
+  });
+  assert.equal(
+    log.items.some((event) => event.type.startsWith("tool_")),
+    false,
+  );
+  assert.match(log.items[0].data.text, /No folder is selected in this tab/);
+  assert.match(log.items[0].data.text, /Open folder/);
+  assert.doesNotMatch(
+    log.items[0].data.text,
+    /I can carry out workspace tasks/,
+  );
+});
+
+test("folder text previews are bounded and explicit list requests still list only", async (t) => {
+  const root = await temporary(t);
+  const config = folderConfig(
+    getConfig({ AGENT_WORKSPACE: root }),
+    randomUUID(),
+  );
+  t.after(() => deleteImportedFolder(config.workspace));
+  await importFolder(config.workspace, [
+    { path: "large.txt", content: "x".repeat(25_000) },
+  ]);
+  const preview = events();
+  await runAgent({
+    messages: [
+      { role: "user", content: "Show the text from the selected folder" },
+    ],
+    mode: "agent",
+    enabled: ["files"],
+    config,
+    emit: preview.emit,
+  });
+  const read = preview.items.find(
+    (event) => event.type === "tool_end" && event.data.name === "read_file",
+  );
+  assert.equal(read.data.result.content.length, 18_000);
+  assert.equal(read.data.result.truncated, true);
+  assert.match(preview.items.at(-1).data.text, /Text was shortened/);
+  const listing = events();
+  await runAgent({
+    messages: [{ role: "user", content: "List files in the folder" }],
+    mode: "agent",
+    enabled: ["files"],
+    config,
+    emit: listing.emit,
+  });
+  assert.deepEqual(
+    listing.items
+      .filter((event) => event.type === "tool_start")
+      .map((event) => event.data.name),
+    ["list_files"],
+  );
 });
 
 test("model tool list reflects configuration and toggles", () => {

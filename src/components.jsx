@@ -447,6 +447,7 @@ export function Drawer({
   onImportFolder,
   onCloseFolder,
   onDownloadFolder,
+  onReadFolder,
   onRetryFolder,
   activity,
 }) {
@@ -489,7 +490,7 @@ export function Drawer({
                     ? folder.kind === "direct"
                       ? "Direct access · Agent edits save back"
                       : "Imported copy · Download to keep changes"
-                    : "Only the folder you choose is accessible."}
+                    : "No folder selected · Choose one to continue."}
                 </small>
               </div>
             </div>
@@ -507,14 +508,24 @@ export function Drawer({
                     : "Open folder"}
               </button>
               {folder ? (
-                <button
-                  type="button"
-                  onClick={onDownloadFolder}
-                  disabled={folderBusy || folderSyncing || folderLocked}
-                >
-                  <Download size={14} />
-                  Download folder
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={onReadFolder}
+                    disabled={folderBusy || folderSyncing || folderLocked}
+                  >
+                    <FileText size={14} />
+                    Read folder text
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDownloadFolder}
+                    disabled={folderBusy || folderSyncing || folderLocked}
+                  >
+                    <Download size={14} />
+                    Download folder
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
