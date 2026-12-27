@@ -8,10 +8,11 @@
     "start": "node server/index.js --production",
     "build": "vite build",
     "test": "node --test",
-    "check": "node --check server/index.js && node --check server/app.js && node --check server/agent.js && node --check server/tools.js && node --check server/workspace.js && node --check server/local-agent.js && node --check server/folders.js && node --check server/planner.js && node --check server/approvals.js && node --check shared/folder-intent.js && node --check server/http.js && node --check api/index.js"
+    "check": "node --check server/index.js && node --check server/app.js && node --check server/agent.js && node --check server/model.js && node --check server/tools.js && node --check server/workspace.js && node --check server/local-agent.js && node --check server/folders.js && node --check server/planner.js && node --check server/approvals.js && node --check shared/folder-intent.js && node --check server/http.js && node --check api/index.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/lora": "^6.0.1",
     "dotenv": "^16.6.1",
     "express": "^4.21.2",
     "lucide-react": "^0.468.0",

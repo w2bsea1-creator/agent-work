@@ -17,10 +17,12 @@ import {
   Globe2,
   ListChecks,
   LoaderCircle,
+  Moon,
   Pause,
   RefreshCw,
   Settings2,
   ShieldAlert,
+  Sun,
   Terminal,
   X,
 } from "lucide-react";
@@ -37,18 +39,16 @@ export function LogoMark({ size = 29, className = "" }) {
       fill="none"
       aria-hidden="true"
     >
-      <rect width="64" height="64" rx="17" fill="currentColor" />
-      <circle cx="32" cy="32" r="17" stroke="#171719" strokeWidth="4" />
-      <ellipse
-        cx="32"
-        cy="32"
-        rx="26"
-        ry="9"
-        transform="rotate(-36 32 32)"
-        stroke="#171719"
-        strokeWidth="3.5"
-      />
-      <circle cx="49" cy="18" r="4" fill="#171719" />
+      <g stroke="currentColor" strokeWidth="4" strokeLinecap="round">
+        {Array.from({ length: 12 }, (_, index) => (
+          <path
+            key={index}
+            d={index % 3 === 0 ? "M32 8v13" : "M32 11v10"}
+            transform={`rotate(${index * 30} 32 32)`}
+          />
+        ))}
+      </g>
+      <circle cx="32" cy="32" r="6" fill="currentColor" />
     </svg>
   );
 }
@@ -179,13 +179,24 @@ export function ToolRow({ tool, enabled, onToggle, inModal = false }) {
   );
 }
 
-export function ConfigModal({ config, onClose, onCopy }) {
+export function ConfigModal({
+  config,
+  onClose,
+  onCopy,
+  theme = "light",
+  onTheme,
+}) {
   const [copied, setCopied] = useState(false);
+  const [provider, setProvider] = useState(
+    config?.provider === "openai" ? "openai" : "anthropic",
+  );
+  const example =
+    provider === "anthropic"
+      ? "ANTHROPIC_API_KEY=your_key_here\nANTHROPIC_MODEL=claude-sonnet-5-6"
+      : "OPENAI_API_KEY=your_key_here\nAI_MODEL=gpt-4o-mini";
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(
-        "OPENAI_API_KEY=your_key_here\nAI_MODEL=gpt-4o-mini",
-      );
+      await navigator.clipboard.writeText(example);
       setCopied(true);
       onCopy?.("Example copied");
     } catch {
@@ -197,8 +208,8 @@ export function ConfigModal({ config, onClose, onCopy }) {
       <p className="modal-intro">
         Orbit’s local agent can plan tasks and run real workspace tools without
         a model. It asks before overwriting existing files or running
-        unrestricted commands. Connect an OpenAI-compatible model for open-ended
-        AI chat and more complex reasoning.
+        unrestricted commands. Connect Claude or another OpenAI-compatible model
+        for open-ended AI chat and more complex reasoning.
       </p>
       <div className="model-card">
         <div className="model-card-heading">
@@ -227,16 +238,66 @@ export function ConfigModal({ config, onClose, onCopy }) {
           on the server, then restart Orbit. Keys stay on the server and are
           never sent to the browser.
         </p>
+        <div className="provider-options" aria-label="Model provider">
+          <button
+            type="button"
+            aria-pressed={provider === "anthropic"}
+            onClick={() => {
+              setProvider("anthropic");
+              setCopied(false);
+            }}
+          >
+            Claude (Anthropic)
+          </button>
+          <button
+            type="button"
+            aria-pressed={provider === "openai"}
+            onClick={() => {
+              setProvider("openai");
+              setCopied(false);
+            }}
+          >
+            OpenAI-compatible
+          </button>
+        </div>
         <div className="code-box">
-          <pre>OPENAI_API_KEY=your_key_here{"\n"}AI_MODEL=gpt-4o-mini</pre>
+          <pre>{example}</pre>
           <IconButton label="Copy configuration example" onClick={copy}>
             {copied ? <Check size={16} /> : <Copy size={16} />}
           </IconButton>
         </div>
         <p className="config-note">
-          Using a local or other OpenAI-compatible model? Set{" "}
-          <code>AI_BASE_URL</code> and <code>AI_MODEL</code> instead.
+          {provider === "anthropic" ? (
+            <>
+              Use your own Anthropic API key. Set <code>ANTHROPIC_MODEL</code>{" "}
+              to change the Claude model.
+            </>
+          ) : (
+            <>
+              Using a local or other OpenAI-compatible model? Set{" "}
+              <code>AI_BASE_URL</code> and <code>AI_MODEL</code> instead.
+            </>
+          )}
         </p>
+      </div>
+      <div className="modal-section appearance-section">
+        <h3>Appearance</h3>
+        <div className="appearance-options" aria-label="Appearance">
+          <button
+            type="button"
+            aria-pressed={theme === "light"}
+            onClick={() => onTheme?.("light")}
+          >
+            <Sun size={15} /> Light
+          </button>
+          <button
+            type="button"
+            aria-pressed={theme === "dark"}
+            onClick={() => onTheme?.("dark")}
+          >
+            <Moon size={15} /> Dark
+          </button>
+        </div>
       </div>
       <div className="modal-section">
         <h3>Optional tools</h3>
@@ -357,7 +418,7 @@ const stepLabels = {
   waiting: "Waiting for approval",
 };
 
-function TaskPlan({ steps }) {
+function TaskPlan({ steps, title = "Task plan" }) {
   const [open, setOpen] = useState(true);
   const complete = steps.filter((step) => step.status === "completed").length;
   const active = steps.find(
@@ -375,7 +436,7 @@ function TaskPlan({ steps }) {
           <ListChecks size={17} />
         </span>
         <span className="task-plan-copy">
-          <strong>Task plan</strong>
+          {title === "Progress" ? <h3>{title}</h3> : <strong>{title}</strong>}
           <small aria-live="polite">
             {complete} of {steps.length} complete
             {active ? ` · ${stepLabels[active.status]}` : ""}
@@ -531,7 +592,7 @@ export function Message({
         {!user && (
           <div className="message-heading">
             <strong>Orbit</strong>
-            <span>{message.mode === "chat" ? "Chat" : "Agent"}</span>
+            <span>{message.mode === "chat" ? "Chat" : "Cowork"}</span>
             {message.status === "streaming" && (
               <span className="thinking-dots">
                 <i />
@@ -618,6 +679,11 @@ export function Drawer({
   onRefresh,
   onDownloadFile,
   folder,
+  plan = [],
+  artifacts = [],
+  tools = [],
+  enabledTools = [],
+  onArtifact,
   folderBusy,
   folderSyncing,
   folderLocked,
@@ -632,23 +698,39 @@ export function Drawer({
   return (
     <aside
       className="drawer"
-      aria-label={panel === "files" ? "Workspace files" : "Agent activity"}
+      aria-label={
+        panel === "files"
+          ? "Workspace files"
+          : panel === "work"
+            ? "Task details"
+            : "Agent activity"
+      }
     >
       <div className="drawer-header">
         <div>
           <span className="drawer-icon">
             {panel === "files" ? (
               <FolderOpen size={19} />
+            ) : panel === "work" ? (
+              <ListChecks size={19} />
             ) : (
               <Activity size={19} />
             )}
           </span>
           <div>
-            <h2>{panel === "files" ? "Workspace files" : "Agent activity"}</h2>
+            <h2>
+              {panel === "files"
+                ? "Workspace files"
+                : panel === "work"
+                  ? "Task details"
+                  : "Agent activity"}
+            </h2>
             <p>
               {panel === "files"
                 ? "A safe place to build."
-                : "See what Orbit is doing."}
+                : panel === "work"
+                  ? "Follow the work, files, and context."
+                  : "See what Orbit is doing."}
             </p>
           </div>
         </div>
@@ -656,7 +738,137 @@ export function Drawer({
           <X size={19} />
         </IconButton>
       </div>
-      {panel === "files" ? (
+      {panel === "work" ? (
+        <div className="work-panel">
+          <section className="work-section">
+            {plan.length ? (
+              <TaskPlan steps={plan} title="Progress" />
+            ) : (
+              <>
+                <div className="work-section-heading">
+                  <h3>Progress</h3>
+                  <span>0/0</span>
+                </div>
+                <p className="work-empty">
+                  Steps will appear when a task starts.
+                </p>
+              </>
+            )}
+          </section>
+          <section className="work-section">
+            <div className="work-section-heading">
+              <h3>Artifacts</h3>
+              <span>{artifacts.length}</span>
+            </div>
+            {artifacts.length ? (
+              <div className="work-items">
+                {artifacts.map((artifact) => (
+                  <button
+                    type="button"
+                    key={artifact.path}
+                    onClick={() => onArtifact?.(artifact.path)}
+                  >
+                    <FileText size={17} />
+                    <span>{artifact.path}</span>
+                    <ChevronRight size={14} />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="work-empty">
+                Files created by Orbit will appear here.
+              </p>
+            )}
+          </section>
+          <section className="work-section">
+            <div className="work-section-heading">
+              <h3>Context</h3>
+              <span>{folder ? "1 folder" : "No folder"}</span>
+            </div>
+            {folder ? (
+              <div className="work-context">
+                <FolderOpen size={17} />
+                <div>
+                  <strong>{folder.name}</strong>
+                  <small>
+                    {folder.kind === "direct"
+                      ? "Direct access"
+                      : "Imported copy"}
+                  </small>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="work-add-folder"
+                onClick={onOpenFolder}
+                disabled={folderBusy || folderLocked}
+              >
+                <FolderOpen size={16} /> Add folder <ChevronRight size={14} />
+              </button>
+            )}
+            <div className="work-connectors">
+              {tools.map((tool) => {
+                const Icon = toolIcon(tool.id);
+                return (
+                  <div key={tool.id}>
+                    <Icon size={15} />
+                    <span>{tool.name}</span>
+                    <small>
+                      {!tool.available
+                        ? "Setup needed"
+                        : enabledTools.includes(tool.id)
+                          ? "Ready"
+                          : "Off"}
+                    </small>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+          <section className="work-section work-files">
+            <div className="work-section-heading">
+              <h3>Working files</h3>
+              <span>
+                {files.filter((entry) => entry.type === "file").length}
+              </span>
+            </div>
+            {files.filter((entry) => entry.type === "file").length ? (
+              <div className="work-items">
+                {files
+                  .filter((entry) => entry.type === "file")
+                  .slice(0, 5)
+                  .map((entry) => (
+                    <button
+                      type="button"
+                      key={entry.path}
+                      onClick={() => onArtifact?.(entry.path)}
+                    >
+                      <FileText size={17} />
+                      <span>{entry.path}</span>
+                      <ChevronRight size={14} />
+                    </button>
+                  ))}
+              </div>
+            ) : (
+              <p className="work-empty">Workspace files will appear here.</p>
+            )}
+          </section>
+          {activity.length > 0 && (
+            <section className="work-section">
+              <div className="work-section-heading">
+                <h3>Activity</h3>
+                <span>{activity.length}</span>
+              </div>
+              <div className="activity-list">
+                {activity.map((tool) => (
+                  <ToolCard key={tool.id} tool={tool} />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      ) : panel === "files" ? (
         <>
           <div className="folder-panel">
             <div className="folder-panel-heading">
@@ -865,7 +1077,7 @@ export function Drawer({
               <Activity size={30} />
               <h3>No activity yet.</h3>
               <p>
-                Run a task in Agent mode and its tool calls will show up here.
+                Run a task in Cowork mode and its tool calls will show up here.
               </p>
             </div>
           )}
@@ -879,7 +1091,9 @@ export function Drawer({
               ? "Only this folder is connected to your device."
               : "This is an imported copy; download to keep changes."
             : "Files stay in your Orbit workspace."
-          : "Tool results are shown as they happen."}
+          : panel === "work"
+            ? "Only the folders and tools you choose are available."
+            : "Tool results are shown as they happen."}
       </div>
     </aside>
   );

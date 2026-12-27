@@ -6,13 +6,32 @@ import "dotenv/config";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export function getConfig(env = process.env) {
-  const key = env.AI_API_KEY || env.OPENAI_API_KEY || "";
-  const customBase = env.AI_BASE_URL || env.OPENAI_BASE_URL || "";
-  const baseURL = (customBase || "https://api.openai.com/v1").replace(
-    /\/$/,
-    "",
-  );
-  const model = env.AI_MODEL || env.OPENAI_MODEL || "gpt-4o-mini";
+  const requested = String(env.AI_PROVIDER || "")
+    .trim()
+    .toLowerCase();
+  const claudeKey = env.ANTHROPIC_API_KEY || env.CLAUDE_API_KEY || "";
+  const claudeBase = env.ANTHROPIC_BASE_URL || env.CLAUDE_BASE_URL || "";
+  const openAIKey = env.AI_API_KEY || env.OPENAI_API_KEY || "";
+  const anthropic =
+    ["anthropic", "claude"].includes(requested) ||
+    (!requested &&
+      Boolean(claudeKey || claudeBase) &&
+      !env.OPENAI_API_KEY &&
+      !env.AI_API_KEY);
+  const key = anthropic ? claudeKey || env.AI_API_KEY || "" : openAIKey;
+  const customBase = anthropic
+    ? claudeBase || env.AI_BASE_URL || ""
+    : env.AI_BASE_URL || env.OPENAI_BASE_URL || "";
+  const baseURL = (
+    customBase ||
+    (anthropic ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1")
+  ).replace(/\/$/, "");
+  const model = anthropic
+    ? env.ANTHROPIC_MODEL ||
+      env.CLAUDE_MODEL ||
+      env.AI_MODEL ||
+      "claude-sonnet-5-6"
+    : env.AI_MODEL || env.OPENAI_MODEL || "gpt-4o-mini";
   const serverless =
     env.VERCEL === "1" || env.VERCEL === "true" || Boolean(env.VERCEL_ENV);
   return {
@@ -27,6 +46,9 @@ export function getConfig(env = process.env) {
     model,
     apiKey: key,
     baseURL,
+    provider:
+      key || customBase ? (anthropic ? "anthropic" : "openai") : "local",
+    anthropicVersion: env.ANTHROPIC_VERSION || "2023-06-01",
     live: Boolean(key || customBase),
     searchKey: env.TAVILY_API_KEY || "",
     githubToken: env.GITHUB_TOKEN || "",
@@ -64,6 +86,7 @@ export const toolGroups = [
 export function publicConfig(config) {
   return {
     mode: config.live ? "live" : "local",
+    provider: config.provider || (config.live ? "openai" : "local"),
     model: config.model,
     workspace:
       config.workspaceLabel || path.basename(config.workspace) || "workspace",

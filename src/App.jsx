@@ -14,15 +14,19 @@ import {
   Command,
   FolderOpen,
   Github,
+  ListChecks,
   Menu,
   MessageSquare,
+  Moon,
+  PanelRight,
   Paperclip,
-  PenLine,
   Plus,
   Search,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Square,
+  Sun,
   WandSparkles,
   X,
 } from "lucide-react";
@@ -85,22 +89,22 @@ const defaultTools = [
 const suggestions = [
   {
     icon: FolderOpen,
-    title: "Explore my workspace",
-    description: "See what’s already here",
+    title: "Work with my files",
+    description: "Read, organize, or create",
     prompt: "List files in my workspace",
     tone: "blue",
   },
   {
     icon: Code2,
-    title: "Build something new",
-    description: "Create a simple website",
+    title: "Create something",
+    description: "Turn an idea into a website",
     prompt: "Build a simple website",
     tone: "orange",
   },
   {
-    icon: PenLine,
+    icon: ListChecks,
     title: "Make a plan",
-    description: "Turn an idea into next steps",
+    description: "Break a big goal into steps",
     prompt: "Help me make a project plan",
     tone: "purple",
   },
@@ -116,11 +120,15 @@ const suggestions = [
 export default function App() {
   const [config, setConfig] = useState({
     mode: "local",
+    provider: "local",
     model: "gpt-4o-mini",
     tools: defaultTools,
     workspace: "workspace",
     workspacePersistent: true,
   });
+  const [theme, setTheme] = useState(() =>
+    readStorage("orbit.theme.v1", "light") === "dark" ? "dark" : "light",
+  );
   const [configError, setConfigError] = useState("");
   const [conversations, setConversations] = useState(() => {
     const stored = readStorage("orbit.chats.v1", []);
@@ -207,6 +215,42 @@ export default function App() {
   const active = conversations.find((chat) => chat.id === activeId);
   const messages = active?.messages || [];
   const activity = messages.flatMap((message) => message.tools || []);
+  const latestPlan =
+    [...messages]
+      .reverse()
+      .find((message) => message.role === "assistant" && message.plan?.length)
+      ?.plan || [];
+  const artifacts = Array.from(
+    new Map(
+      activity
+        .filter((tool) => tool.result && !tool.error)
+        .flatMap((tool) => {
+          const paths = [
+            ...(["write_file", "edit_file"].includes(tool.name) &&
+            tool.result.path
+              ? [tool.result.path]
+              : []),
+            ...(tool.artifactPaths || []),
+          ];
+          return paths.map((path) => [path, { path, name: tool.name }]);
+        }),
+    ).values(),
+  ).reverse();
+  const modelLabel =
+    config.provider === "anthropic"
+      ? config.model
+          .replace(/^claude-/, "Claude ")
+          .replace(
+            /\b(sonnet|opus|haiku|fable)\b/i,
+            (name) => name[0].toUpperCase() + name.slice(1),
+          )
+          .replace(
+            /-(\d+)-?(\d+)?$/,
+            (_, major, minor) => ` ${major}${minor ? `.${minor}` : ""}`,
+          )
+      : config.mode === "live"
+        ? config.model
+        : "Local agent";
   const pendingApproval = messages
     .findLast((message) => message.status === "paused")
     ?.approvals?.find((approval) => !approval.decision && approval.token);
@@ -227,6 +271,13 @@ export default function App() {
       })
       .catch((error) => setConfigError(error.message));
   }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", theme === "dark" ? "#1d1b19" : "#f8f7f4");
+    saveStorage("orbit.theme.v1", theme);
+  }, [theme]);
   useEffect(() => {
     saveStorage("orbit.chats.v1", conversations);
   }, [conversations]);
@@ -328,7 +379,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (panel === "files") refreshFiles();
+    if (["files", "work", "activity"].includes(panel)) refreshFiles();
   }, [panel, refreshFiles, folder?.id]);
 
   useEffect(() => {
@@ -702,6 +753,10 @@ export default function App() {
 
   function selectChat(id) {
     stop();
+    const previousMode = conversations
+      .find((chat) => chat.id === id)
+      ?.messages.findLast((message) => message.mode)?.mode;
+    if (previousMode) setMode(previousMode);
     setActiveId(id);
     setInput("");
     setAttachments([]);
@@ -757,7 +812,8 @@ export default function App() {
     if (configRequest.current) await configRequest.current.catch(() => {});
     const current = active;
     const selectedFolder = folderRef.current;
-    if (!selectedFolder && isFolderTextRequest(value)) setPanel("files");
+    const missingFolder = !selectedFolder && isFolderTextRequest(value);
+    if (missingFolder) setPanel("files");
     let history = current?.messages || [];
     if (regenerate) {
       const lastUser = [...history]
@@ -812,6 +868,13 @@ export default function App() {
     setStreaming(true);
     setScrollAway(false);
     setMode(requestedMode);
+    if (
+      requestedMode === "agent" &&
+      !missingFolder &&
+      (!panel || panel === "files") &&
+      window.matchMedia("(min-width: 1100px)").matches
+    )
+      setPanel("work");
     const controller = new AbortController();
     request.current = controller;
     const body = {
@@ -915,7 +978,15 @@ export default function App() {
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
           tools: (message.tools || []).map((tool) =>
-            tool.id === data.id ? { ...tool, ...toolData } : tool,
+            tool.id === data.id
+              ? {
+                  ...tool,
+                  ...toolData,
+                  ...(changes?.length
+                    ? { artifactPaths: changes.map((item) => item.path) }
+                    : {}),
+                }
+              : tool,
           ),
         }));
         if (selectedFolder && data.result && !data.error) {
@@ -1155,10 +1226,19 @@ export default function App() {
     }
   }
 
+  function openArtifact(path) {
+    setPanel("files");
+    openFile(path);
+  }
+
   const filteredChats = conversations.filter((chat) =>
     chat.title.toLowerCase().includes(query.toLowerCase()),
   );
   const hasMessages = messages.length > 0;
+  const toastIsError =
+    /could not|failed|error|not found|unavailable|denied|too large|cannot/i.test(
+      toast,
+    );
 
   return (
     <div className="app-shell">
@@ -1193,7 +1273,7 @@ export default function App() {
         </div>
         <button className="new-chat" type="button" onClick={newChat}>
           <Plus size={19} />
-          <span>New chat</span>
+          <span>{mode === "agent" ? "New task" : "New chat"}</span>
           <span className="new-shortcut">
             <Command size={12} /> N
           </span>
@@ -1234,16 +1314,32 @@ export default function App() {
         <div className="nav-group">
           <div className="nav-label">WORKSPACE</div>
           <button
-            className={`nav-item ${!panel ? "nav-active" : ""}`}
+            className={`nav-item ${mode === "chat" && !panel ? "nav-active" : ""}`}
             type="button"
             onClick={() => {
+              changeMode("chat");
               setPanel(null);
               setSidebarOpen(false);
             }}
           >
             <MessageSquare size={19} />
             <span>Chat</span>
-            <span className="active-indicator" />
+            {mode === "chat" && !panel && <span className="active-indicator" />}
+          </button>
+          <button
+            className={`nav-item ${mode === "agent" && (!panel || panel === "work") ? "nav-active" : ""}`}
+            type="button"
+            onClick={() => {
+              changeMode("agent");
+              setPanel(null);
+              setSidebarOpen(false);
+            }}
+          >
+            <WandSparkles size={19} />
+            <span>Cowork</span>
+            {mode === "agent" && (!panel || panel === "work") && (
+              <span className="active-indicator" />
+            )}
           </button>
           <button
             className={`nav-item ${panel === "files" ? "nav-active" : ""}`}
@@ -1276,6 +1372,18 @@ export default function App() {
             <Plus size={15} />
           </button>
           <button
+            className={`nav-item mobile-task-nav ${panel === "work" ? "nav-active" : ""}`}
+            type="button"
+            onClick={() => {
+              setPanel("work");
+              setSidebarOpen(false);
+            }}
+          >
+            <PanelRight size={19} />
+            <span>Task details</span>
+            <ChevronRight size={15} />
+          </button>
+          <button
             className={`nav-item ${panel === "activity" ? "nav-active" : ""}`}
             type="button"
             onClick={() => {
@@ -1291,7 +1399,9 @@ export default function App() {
           </button>
         </div>
         <div className="nav-group recent-group">
-          <div className="nav-label">RECENT CHATS</div>
+          <div className="nav-label">
+            {mode === "agent" ? "RECENT TASKS" : "RECENT CHATS"}
+          </div>
           {filteredChats.length ? (
             <div className="recent-list">
               {filteredChats.map((chat) => (
@@ -1388,7 +1498,9 @@ export default function App() {
               {folder?.name || "Workspace"}
             </span>
             <ChevronRight size={15} />
-            <strong>{active?.title || "New chat"}</strong>
+            <strong>
+              {active?.title || (mode === "agent" ? "New task" : "New chat")}
+            </strong>
           </div>
           <div className="mode-switch" aria-label="Assistant mode">
             <button
@@ -1405,17 +1517,41 @@ export default function App() {
               onClick={() => changeMode("agent")}
               aria-pressed={mode === "agent"}
             >
-              <WandSparkles size={16} /> Agent
+              <WandSparkles size={16} /> Cowork
             </button>
           </div>
           <div className="top-actions">
+            <IconButton
+              label={
+                panel === "work" ? "Close task details" : "Open task details"
+              }
+              className="task-details-toggle"
+              onClick={() => setPanel(panel === "work" ? null : "work")}
+            >
+              <PanelRight size={19} />
+            </IconButton>
+            <IconButton
+              label={
+                theme === "dark"
+                  ? "Switch to light theme"
+                  : "Switch to dark theme"
+              }
+              className="theme-toggle"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
+            </IconButton>
             <button
               type="button"
               className={`status-pill top-status ${config.mode === "live" ? "live" : "local"}`}
               onClick={() => setConfigOpen(true)}
             >
               <i />
-              {config.mode === "live" ? "AI model" : "Agent ready"}
+              {config.provider === "anthropic"
+                ? "Claude"
+                : config.mode === "live"
+                  ? "AI model"
+                  : "Local agent"}
               <ChevronDown size={13} />
             </button>
             <IconButton
@@ -1455,27 +1591,17 @@ export default function App() {
               {!hasMessages ? (
                 <div className="welcome">
                   <div className="hero-mark">
-                    <span className="hero-mark-ring" />
-                    <LogoMark size={55} />
-                    <span className="hero-spark hero-spark-one">✦</span>
-                    <span className="hero-spark hero-spark-two">✦</span>
+                    <LogoMark size={58} />
                   </div>
-                  <div className="welcome-badge">
-                    <span /> YOUR AGENT WORKSPACE
-                  </div>
-                  <h1>
-                    What should we <span>build?</span>
-                  </h1>
+                  <h1>What can I help you with?</h1>
                   <p>
-                    Your ideas, in motion.
-                    <br className="mobile-break" /> Chat, code, and get things
-                    done — all in one place.
+                    Ask a question, work with your files, or hand off a task.
                   </p>
                   <div className="suggestions">
                     <div className="suggestions-label">
-                      <span>NOT SURE WHERE TO START?</span>
+                      <span>TRY SOMETHING</span>
                       <span>
-                        Try a little something <ArrowDown size={13} />
+                        A little help getting started <ArrowDown size={13} />
                       </span>
                     </div>
                     <div className="suggestion-grid">
@@ -1613,8 +1739,8 @@ export default function App() {
                     aria-label="Message Orbit"
                     placeholder={
                       mode === "chat"
-                        ? "Ask anything. I’m here to chat…"
-                        : "Ask anything, or tell Orbit what to do…"
+                        ? "Write a message…"
+                        : "What would you like to work on?"
                     }
                     value={input}
                     rows={1}
@@ -1703,16 +1829,47 @@ export default function App() {
                         onClick={() =>
                           changeMode(mode === "agent" ? "chat" : "agent")
                         }
-                        title="Switch between Chat and Agent"
+                        title="Switch between Chat and Cowork"
                       >
                         <WandSparkles size={16} />
-                        <span>
-                          {mode === "agent" ? "Agent mode" : "Chat mode"}
-                        </span>
+                        <span>{mode === "agent" ? "Cowork" : "Chat"}</span>
                         <ChevronDown size={13} />
                       </button>
+                      {!folder && (
+                        <button
+                          type="button"
+                          className="folder-add"
+                          onClick={openFolder}
+                          disabled={
+                            streaming ||
+                            Boolean(pendingApproval) ||
+                            uploading ||
+                            folderBusy ||
+                            folderSyncing
+                          }
+                        >
+                          <FolderOpen size={15} /> <span>Add folder</span>
+                        </button>
+                      )}
                     </div>
                     <div className="composer-send">
+                      <button
+                        type="button"
+                        className="permission-pill"
+                        onClick={() => setConfigOpen(true)}
+                        title="Orbit asks before overwriting files or running unrestricted commands."
+                      >
+                        <ShieldCheck size={14} /> <span>Manual</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="model-picker"
+                        onClick={() => setConfigOpen(true)}
+                        title="Choose or connect a model"
+                      >
+                        <span>{modelLabel}</span>
+                        <ChevronDown size={13} />
+                      </button>
                       <span className="enter-hint">
                         {pendingApproval
                           ? "Waiting for approval"
@@ -1794,6 +1951,11 @@ export default function App() {
                 onRefresh={refreshFiles}
                 onDownloadFile={(item) => downloadText(item.path, item.content)}
                 folder={folder}
+                plan={latestPlan}
+                artifacts={artifacts}
+                tools={config.tools}
+                enabledTools={enabled}
+                onArtifact={openArtifact}
                 folderBusy={folderBusy}
                 folderSyncing={folderSyncing}
                 folderLocked={
@@ -1837,11 +1999,20 @@ export default function App() {
         onChange={attach}
       />
       {configOpen && (
-        <ConfigModal config={config} onClose={closeConfig} onCopy={notify} />
+        <ConfigModal
+          config={config}
+          onClose={closeConfig}
+          onCopy={notify}
+          theme={theme}
+          onTheme={setTheme}
+        />
       )}
       {toast && (
-        <div className="toast" role="status">
-          <Check size={17} />
+        <div
+          className={`toast ${toastIsError ? "toast-error" : ""}`}
+          role="status"
+        >
+          {toastIsError ? <CircleHelp size={17} /> : <Check size={17} />}
           <span>{toast}</span>
           <IconButton label="Dismiss notification" onClick={() => setToast("")}>
             <X size={16} />

@@ -5,7 +5,7 @@ import {
   workspaceChanges,
 } from "./tools.js";
 import { runLocalAgent } from "./local-agent.js";
-import { httpFetch } from "./http.js";
+import { callModel } from "./model.js";
 import { isFolderTextRequest } from "../shared/folder-intent.js";
 import { livePlan, normalizePlan, PlanTracker, splitTasks } from "./planner.js";
 import {
@@ -77,40 +77,6 @@ export function validateRequest(body) {
     enabled: normalizeEnabled(body.enabledTools),
     ...(approval ? { approval } : {}),
   };
-}
-
-async function callModel(messages, tools, config, signal) {
-  const headers = { "Content-Type": "application/json" };
-  if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
-  const body = { model: config.model, messages, temperature: 0.4 };
-  if (tools.length) {
-    body.tools = tools;
-    body.tool_choice = "auto";
-  }
-  const response = await httpFetch(`${config.baseURL}/chat/completions`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(75_000)])
-      : AbortSignal.timeout(75_000),
-  });
-  if (!response.ok) {
-    let detail = "";
-    try {
-      const data = await response.json();
-      detail = data.error?.message || "";
-    } catch {
-      /* ignore */
-    }
-    throw new Error(
-      `Model returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 300)}` : "."}`,
-    );
-  }
-  const data = await response.json();
-  const message = data.choices?.[0]?.message;
-  if (!message) throw new Error("The model returned an empty response.");
-  return message;
 }
 
 function asText(content) {
@@ -296,6 +262,9 @@ export async function runAgent({
         role: "assistant",
         content: content || null,
         tool_calls: [...pending],
+        ...(message.providerContent
+          ? { providerContent: message.providerContent }
+          : {}),
       });
     }
     while (pending.length) {

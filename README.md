@@ -1,6 +1,6 @@
 # Orbit — Chat & Agent
 
-An English-language chat and agent workspace. It has a React interface, a Node/Express API, a local task agent, and an optional tool loop for an OpenAI-compatible model. Chat and Agent are separate modes: Chat talks; Agent can actually read/write files, run safe commands, and call configured tools.
+An English-language, Claude/Cowork-inspired chat and agent workspace. It has a React interface, a Node/Express API, a local task agent, and optional Claude (Anthropic) or OpenAI-compatible model support. Chat and Cowork are separate modes: Chat talks; Cowork can actually read/write files, run safe commands, and call configured tools.
 
 ## Run locally
 
@@ -20,7 +20,7 @@ npm start
 
 ## Local agent and optional AI model
 
-No credentials are required for the local agent. It runs real file, terminal, and GitHub tools, supports multi-step English instructions, and can inspect a project or create a starter website or project plan. It shows an ordered plan and live step progress in chat and asks for approval before overwriting an existing file or running an unrestricted shell command. It is a task agent, not a general-purpose language model. Connect an OpenAI-compatible model if you also want open-ended AI conversations and more complex reasoning; Orbit does not claim to be Claude or to use a Claude integration.
+No credentials are required for the local agent. It runs real file, terminal, and GitHub tools, supports multi-step English instructions, and can inspect a project or create a starter website or project plan. It shows an ordered plan and live step progress in chat and asks for approval before overwriting an existing file or running an unrestricted shell command. It is a task agent, not a general-purpose language model. Connect your own Claude API key or an OpenAI-compatible model for open-ended AI conversations and more complex reasoning. Orbit is independently built and is not affiliated with Anthropic.
 
 ```bash
 cp .env.example .env
@@ -29,17 +29,17 @@ cp .env.example .env
 Edit `.env` locally, then restart Orbit:
 
 ```dotenv
-OPENAI_API_KEY=your_own_key
-AI_MODEL=gpt-4o-mini
+ANTHROPIC_API_KEY=your_own_key
+ANTHROPIC_MODEL=claude-sonnet-5-6
 ```
 
-You can instead set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another OpenAI-compatible provider. A custom `AI_BASE_URL` can work without a key for a local provider such as Ollama; point it at its OpenAI-compatible `/v1` endpoint and set `AI_MODEL` to an installed model. The default provider URL is `https://api.openai.com/v1`. Credentials are read only on the server; never prefix secrets with `VITE_` or put them in the browser.
+For an OpenAI-compatible provider, use `OPENAI_API_KEY` and `AI_MODEL=gpt-4o-mini` instead. You can also set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another OpenAI-compatible provider. A custom `AI_BASE_URL` can work without a key for a local provider such as Ollama; point it at its OpenAI-compatible `/v1` endpoint and set `AI_MODEL` to an installed model. The default OpenAI-compatible URL is `https://api.openai.com/v1`; the default Anthropic URL is `https://api.anthropic.com/v1`. Set `AI_PROVIDER=anthropic` to explicitly select Claude, or `AI_PROVIDER=openai` to select an OpenAI-compatible provider. Credentials are read only on the server; never prefix secrets with `VITE_` or put them in the browser.
 
 ## What works
 
-- English interface, with Agent selected by default; Chat remains available for conversation.
-- Local task planning without credentials, plus up to 10 model/tool iterations when an AI model is configured. Multi-step prompts can use “and then”, semicolons, or numbered lines.
-- Streaming chat UI with a visible task plan, step progress, live tool calls, results, and cancellation.
+- English interface, with Cowork selected by default; Chat remains available for conversation. Warm light and dark themes are available.
+- Local task planning without credentials, plus up to 10 model/tool iterations when Claude or another AI model is configured. Multi-step prompts can use “and then”, semicolons, or numbered lines.
+- Streaming chat UI with a visible task plan, step progress, live tool calls, results, and cancellation. The task details panel shows progress, generated artifacts, selected-folder context, and working files.
 - Inline approvals for overwriting existing files and for unrestricted shell commands when explicitly enabled. Approving resumes the same task without rerunning completed steps; skipping stops it. Approval tokens are tied to the browser session and task and expire after two hours.
 - File tools: list, read, create/overwrite, and edit exact text.
 - Terminal: `ls`, `pwd`, `git status/diff/log/branch`, `rg`, `npm test`, `npm run build/lint/check`, and `node`/`python` version checks. Commands have a 15-second timeout and no shell operators by default.
@@ -49,7 +49,7 @@ You can instead set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another Open
 - Open a local folder from the browser: supported browsers grant read/write access to the selected folder, and agent text edits sync back. Other browsers can import a copy; download edited files or a ZIP to save them.
 - Local browser chat history, tool toggles, workspace file viewer, and activity panel.
 
-Try in Agent mode: `List files in my workspace`, `Inspect the project`, `Read README.md`, `Create a file called notes.txt with content "Hello from Orbit"`, `Create notes.txt and then read notes.txt`, `Build a simple website`, or `Look up https://github.com/facebook/react`.
+Try in Cowork mode: `List files in my workspace`, `Inspect the project`, `Read README.md`, `Create a file called notes.txt with content "Hello from Orbit"`, `Create notes.txt and then read notes.txt`, `Build a simple website`, or `Look up https://github.com/facebook/react`.
 
 ## Publish to Vercel
 
