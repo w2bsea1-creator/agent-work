@@ -45,6 +45,7 @@ You can instead set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another Open
 - GitHub: public repository, issue, and pull request lookups. Optional `GITHUB_TOKEN` for higher limits/private access when permitted.
 - Web search: optional Tavily integration. Set `TAVILY_API_KEY` to enable it; it is clearly marked unconfigured otherwise.
 - Text attachments up to 100 KB; they are saved to `uploads/` in the workspace.
+- Open a local folder from the browser: supported browsers grant read/write access to the selected folder, and agent text edits sync back. Other browsers can import a copy; download edited files or a ZIP to save them.
 - Local browser chat history, tool toggles, workspace file viewer, and activity panel.
 
 Try in Agent mode: `List files in my workspace`, `Read README.md`, `Create a file called notes.txt with content "Hello from Orbit"`, `Create notes.txt and then read notes.txt`, `Build a simple website`, or `Look up https://github.com/facebook/react`.
@@ -63,6 +64,12 @@ AGENT_WORKSPACE=/absolute/path/to/your/project
 
 Paths are restricted to the configured workspace, including symlink traversal checks. Sensitive names such as `.git`, `.env`, and credential files are protected. The built-in command allowlist is not a security sandbox: for example, `npm test` executes scripts from the project, so only use trusted projects. For intentionally unrestricted shell commands, set `AGENT_ALLOW_SHELL=true`; do not enable it on an untrusted or public instance. This starter has no authentication, so run it locally or add authentication before exposing it publicly. Chat history is stored in the browser, not in a database. No Supabase or Vercel setup is required to run locally.
 
+### User-selected folders
+
+Use **Open folder** in the sidebar, composer, or Files panel. In browsers that support the File System Access API (such as desktop Chrome/Edge), the browser asks for explicit permission; Orbit can then save agent text edits back to that folder. If direct access is unavailable, use **Import a copy** and download individual files or the whole folder as a ZIP. Imported copies cannot modify the original folder. The selection lasts for the current page; reopen it after a reload, and disconnect it to clear the server copy. The published server copy is temporary and isolated per browser; if it expires, Orbit can restore it from the current page’s copy.
+
+Orbit only imports UTF-8 text files (up to 200 files, 200 KB each, 3 MB total); binaries, dependency/build folders, and protected names are skipped. The eligible file contents are sent to the Orbit server so its tools can work on them; if you configure an AI model, file contents may also be sent to that model when requested. Direct sync protects files changed outside Orbit: review conflicts and explicitly choose whether to overwrite them. The agent does not delete original files.
+
 ## Tests
 
 ```bash
@@ -78,4 +85,7 @@ npm run build
 - `GET /api/workspace` — workspace file listing.
 - `GET /api/workspace/file?path=README.md` — read a workspace file.
 - `POST /api/workspace/file` — save a text attachment (`{ "path": "name.txt", "content": "..." }`).
-- `POST /api/chat` — SSE response with `start`, `token`, `tool_start`, `tool_end`, `done`, and `error` events. Send `{ "mode": "agent", "enabledTools": ["files", "terminal"], "messages": [{ "role": "user", "content": "List files" }] }`.
+- `POST /api/workspace/import` — create or replace a selected-folder working copy. Send `X-Orbit-Folder` (a UUID) and `{ "files": [{ "path": "src/index.js", "content": "..." }], "reset": true }`; subsequent chunks can use `reset: false`.
+- `GET /api/workspace/import` — check whether a selected-folder copy is available; `DELETE /api/workspace/import` clears it.
+- `GET /api/workspace/export` — export the selected working copy as text files; requires `X-Orbit-Folder`.
+- `POST /api/chat` — SSE response with `start`, `token`, `tool_start`, `tool_end`, `done`, and `error` events. Send `{ "mode": "agent", "enabledTools": ["files", "terminal"], "messages": [{ "role": "user", "content": "List files" }] }`. The optional `X-Orbit-Folder` header (or `folderId` body field) scopes workspace tools to the selected copy.

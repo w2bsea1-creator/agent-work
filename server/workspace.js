@@ -11,6 +11,7 @@ const HIDDEN = new Set([
   ".npmrc",
   ".netrc",
   "credentials",
+  ".orbit-import.json",
   "node_modules",
   ".venv",
   ".next",
@@ -19,6 +20,16 @@ const HIDDEN = new Set([
 ]);
 const MAX_FILE = 200_000;
 const MAX_ENTRIES = 200;
+const FOLDER_SKIPPED = new Set([
+  ".svn",
+  ".hg",
+  ".nuxt",
+  "venv",
+  "build",
+  ".cache",
+  ".turbo",
+  ".output",
+]);
 
 function isSensitive(value) {
   return value
@@ -91,12 +102,18 @@ export async function safePath(root, value = ".") {
   return { target, relative: path.relative(base, target) || "." };
 }
 
-export async function listFiles(root, requested = ".", depth = 2) {
+export async function listFiles(
+  root,
+  requested = ".",
+  depth = 2,
+  { folder = false } = {},
+) {
   const { target, relative } = await safePath(root, requested);
-  const maxDepth = Math.min(Math.max(Number(depth) || 1, 1), 5);
+  const maxDepth = Math.min(Math.max(Number(depth) || 1, 1), folder ? 6 : 5);
+  const maxEntries = folder ? 1200 : MAX_ENTRIES;
   const results = [];
   async function walk(directory, prefix, level) {
-    if (level > maxDepth || results.length >= MAX_ENTRIES) return;
+    if (level > maxDepth || results.length >= maxEntries) return;
     const entries = await fs.readdir(directory, { withFileTypes: true });
     entries.sort(
       (a, b) =>
@@ -104,8 +121,21 @@ export async function listFiles(root, requested = ".", depth = 2) {
         a.name.localeCompare(b.name),
     );
     for (const entry of entries) {
-      if (results.length >= MAX_ENTRIES) break;
-      if (entry.name.startsWith(".") || isSensitive(entry.name)) continue;
+      if (results.length >= maxEntries) break;
+      if (
+        isSensitive(entry.name) ||
+        (folder && FOLDER_SKIPPED.has(entry.name.toLowerCase())) ||
+        (entry.name.startsWith(".") &&
+          (!folder ||
+            ![
+              ".gitignore",
+              ".editorconfig",
+              ".prettierrc",
+              ".eslintrc",
+              ".github",
+            ].includes(entry.name)))
+      )
+        continue;
       const file = prefix === "." ? entry.name : `${prefix}/${entry.name}`;
       const item = {
         path: file,
@@ -124,7 +154,7 @@ export async function listFiles(root, requested = ".", depth = 2) {
   return {
     path: relative,
     entries: results,
-    truncated: results.length >= MAX_ENTRIES,
+    truncated: results.length >= maxEntries,
   };
 }
 
@@ -141,12 +171,13 @@ export async function readFile(root, value) {
   };
 }
 
-export async function writeFile(root, value, content) {
+export async function writeFile(root, value, content, validate) {
   if (typeof content !== "string")
     throw new Error("File content must be text.");
   if (Buffer.byteLength(content) > MAX_FILE)
     throw new Error("File content is too large (200 KB limit).");
   const { target, relative } = await safePath(root, value);
+  if (validate) await validate(relative, content);
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, content, "utf8");
   return {
@@ -156,7 +187,7 @@ export async function writeFile(root, value, content) {
   };
 }
 
-export async function editFile(root, value, oldText, newText) {
+export async function editFile(root, value, oldText, newText, validate) {
   if (typeof oldText !== "string" || !oldText || typeof newText !== "string")
     throw new Error("Provide nonempty old_text and replacement new_text.");
   const { target, relative } = await safePath(root, value);
@@ -171,6 +202,7 @@ export async function editFile(root, value, oldText, newText) {
   const updated = file.content.replace(oldText, () => newText);
   if (Buffer.byteLength(updated) > MAX_FILE)
     throw new Error("File content is too large (200 KB limit).");
+  if (validate) await validate(relative, updated);
   await fs.writeFile(target, updated, "utf8");
   return { path: relative, message: `Updated ${relative}` };
 }

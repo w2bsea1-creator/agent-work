@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { executeTool } from "./tools.js";
+import { executeTool, workspaceChanges } from "./tools.js";
 
 const website = `<!doctype html>
 <html lang="en">
@@ -221,7 +221,15 @@ export async function runLocalAgent({
     emit("tool_start", { id, name, args });
     try {
       const result = await executeTool(name, args, config, signal);
-      emit("tool_end", { id, name, args, result });
+      emit("tool_end", {
+        id,
+        name,
+        args,
+        result,
+        ...(result?.[workspaceChanges]?.length
+          ? { changes: result[workspaceChanges] }
+          : {}),
+      });
       return result;
     } catch (error) {
       emit("tool_end", { id, name, args, error: error.message });
@@ -282,7 +290,7 @@ export async function runLocalAgent({
         }
         const result = await call("list_files", {
           path: path || folderPath(task) || ".",
-          depth: 2,
+          depth: config.folderId ? 5 : 2,
         });
         text(
           result.entries.length

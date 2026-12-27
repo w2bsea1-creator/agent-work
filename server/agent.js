@@ -1,4 +1,9 @@
-import { definitions, executeTool, modelTools } from "./tools.js";
+import {
+  definitions,
+  executeTool,
+  modelTools,
+  workspaceChanges,
+} from "./tools.js";
 import { runLocalAgent } from "./local-agent.js";
 import { httpFetch } from "./http.js";
 
@@ -137,7 +142,15 @@ export async function runAgent({
         if (!toolGroup(name) || !enabled.includes(toolGroup(name)))
           throw new Error("This tool is disabled.");
         result = await executeTool(name, args, config, signal);
-        emit("tool_end", { id, name, args, result });
+        emit("tool_end", {
+          id,
+          name,
+          args,
+          result,
+          ...(result?.[workspaceChanges]?.length
+            ? { changes: result[workspaceChanges] }
+            : {}),
+        });
       } catch (failure) {
         error = failure.message || "Tool failed.";
         emit("tool_end", { id, name, args, error });

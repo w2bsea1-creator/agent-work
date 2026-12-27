@@ -8,6 +8,14 @@ import {
   checkRelative,
 } from "./workspace.js";
 import { httpFetch } from "./http.js";
+import { assertFolderWrite, exportFolder, folderPath } from "./folders.js";
+
+export const workspaceChanges = Symbol("workspaceChanges");
+function withChanges(result, changes) {
+  if (changes?.length)
+    Object.defineProperty(result, workspaceChanges, { value: changes });
+  return result;
+}
 
 export const definitions = [
   {
@@ -421,22 +429,70 @@ export async function executeTool(name, args = {}, config, signal) {
     !toolAvailable(definition, config, ["files", "terminal", "web", "github"])
   )
     throw new Error(`${definition.group} is not configured.`);
+  const validate = config.folderId
+    ? (relative, content) =>
+        assertFolderWrite(config.workspace, relative, content)
+    : undefined;
   switch (name) {
     case "list_files":
-      return listFiles(config.workspace, args.path || ".", args.depth);
+      return listFiles(
+        config.workspace,
+        config.folderId && args.path && args.path !== "."
+          ? folderPath(args.path)
+          : args.path || ".",
+        args.depth,
+        { folder: Boolean(config.folderId) },
+      );
     case "read_file":
-      return readFile(config.workspace, args.path);
-    case "write_file":
-      return writeFile(config.workspace, args.path, args.content);
-    case "edit_file":
-      return editFile(
+      return readFile(
+        config.workspace,
+        config.folderId ? folderPath(args.path) : args.path,
+      );
+    case "write_file": {
+      const result = await writeFile(
+        config.workspace,
+        args.path,
+        args.content,
+        validate,
+      );
+      return config.folderId
+        ? withChanges(result, [{ path: result.path, content: args.content }])
+        : result;
+    }
+    case "edit_file": {
+      const result = await editFile(
         config.workspace,
         args.path,
         args.old_text,
         args.new_text,
+        validate,
       );
-    case "run_command":
-      return runCommand(args.command, config, signal);
+      if (config.folderId)
+        return withChanges(result, [
+          {
+            path: result.path,
+            content: (await readFile(config.workspace, result.path)).content,
+          },
+        ]);
+      return result;
+    }
+    case "run_command": {
+      if (!config.folderId) return runCommand(args.command, config, signal);
+      const before = await exportFolder(config.workspace);
+      const result = await runCommand(args.command, config, signal);
+      const after = await exportFolder(config.workspace);
+      const previous = new Map(
+        before.files.map((file) => [file.path, file.content]),
+      );
+      return withChanges(
+        result,
+        after.files.filter(
+          (file) =>
+            !previous.has(file.path) ||
+            previous.get(file.path) !== file.content,
+        ),
+      );
+    }
     case "web_search":
       return searchWeb(args, config, signal);
     case "github_get":

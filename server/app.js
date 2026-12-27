@@ -1,5 +1,6 @@
 import express from "express";
 import path from "node:path";
+import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { getConfig, publicConfig } from "./config.js";
 import {
@@ -10,6 +11,14 @@ import {
   publicPathError,
 } from "./workspace.js";
 import { runAgent, validateRequest } from "./agent.js";
+import {
+  folderConfig,
+  folderPath,
+  importFolder,
+  exportFolder,
+  deleteImportedFolder,
+  assertFolderWrite,
+} from "./folders.js";
 
 function sessionFrom(request) {
   const match = (request.headers.cookie || "").match(
@@ -21,35 +30,64 @@ function sessionFrom(request) {
 export function createApp(config = getConfig()) {
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "256kb" }));
+  app.use(express.json({ limit: "4mb" }));
 
   app.use("/api", async (request, response, next) => {
     response.set("Cache-Control", "no-store");
-    if (!config.serverless) {
-      request.orbitConfig = config;
-      next();
-      return;
+    let base = config;
+    if (config.serverless) {
+      const session = sessionFrom(request) || randomUUID();
+      if (!sessionFrom(request))
+        response.cookie("orbit_session", session, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: true,
+          maxAge: 7 * 24 * 60 * 60 * 1000,
+          path: "/",
+        });
+      base = {
+        ...config,
+        workspace: path.join(config.workspace, session),
+        workspaceLabel: path.basename(config.workspace) || "workspace",
+      };
     }
-    const session = sessionFrom(request) || randomUUID();
-    if (!sessionFrom(request))
-      response.cookie("orbit_session", session, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: true,
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-        path: "/",
-      });
-    request.orbitConfig = {
-      ...config,
-      workspace: path.join(config.workspace, session),
-      workspaceLabel: path.basename(config.workspace) || "workspace",
-    };
+    const headerId = request.get("X-Orbit-Folder");
+    const folderId = headerId || request.body?.folderId;
     try {
-      await ensureWorkspace(request.orbitConfig.workspace);
+      if (
+        headerId &&
+        request.body?.folderId &&
+        headerId !== request.body.folderId
+      )
+        throw new Error("Conflicting folder sessions.");
+      if (folderId) {
+        request.orbitConfig = folderConfig(base, folderId);
+        request.orbitFolderId = request.orbitConfig.folderId;
+        const importRequest =
+          request.path === "/workspace/import" &&
+          (request.method === "POST" || request.method === "DELETE");
+        if (!importRequest) {
+          try {
+            await fs.access(request.orbitConfig.workspace);
+          } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+            response
+              .status(404)
+              .json({
+                error:
+                  "This folder copy is no longer available. Reopen the folder to continue.",
+              });
+            return;
+          }
+        }
+      } else {
+        request.orbitConfig = base;
+        await ensureWorkspace(base.workspace);
+      }
       next();
     } catch (error) {
       response
-        .status(500)
+        .status(400)
         .json({ error: `Could not prepare the workspace: ${error.message}` });
     }
   });
@@ -62,7 +100,11 @@ export function createApp(config = getConfig()) {
   );
   app.get("/api/workspace", async (request, response) => {
     try {
-      response.json(await listFiles(request.orbitConfig.workspace, ".", 4));
+      response.json(
+        await listFiles(request.orbitConfig.workspace, ".", 4, {
+          folder: Boolean(request.orbitFolderId),
+        }),
+      );
     } catch (error) {
       response.status(400).json({ error: publicPathError(error).message });
     }
@@ -70,7 +112,12 @@ export function createApp(config = getConfig()) {
   app.get("/api/workspace/file", async (request, response) => {
     try {
       response.json(
-        await readFile(request.orbitConfig.workspace, request.query.path),
+        await readFile(
+          request.orbitConfig.workspace,
+          request.orbitFolderId
+            ? folderPath(request.query.path)
+            : request.query.path,
+        ),
       );
     } catch (error) {
       response.status(400).json({ error: publicPathError(error).message });
@@ -97,8 +144,57 @@ export function createApp(config = getConfig()) {
           request.orbitConfig.workspace,
           `uploads/${safeName}`,
           content,
+          request.orbitFolderId
+            ? (relative, value) =>
+                assertFolderWrite(
+                  request.orbitConfig.workspace,
+                  relative,
+                  value,
+                )
+            : undefined,
         ),
       );
+    } catch (error) {
+      response.status(400).json({ error: publicPathError(error).message });
+    }
+  });
+
+  app.get("/api/workspace/import", (request, response) => {
+    if (!request.orbitFolderId)
+      return response
+        .status(400)
+        .json({ error: "A folder session is required." });
+    response.json({ folderId: request.orbitFolderId, available: true });
+  });
+  app.get("/api/workspace/export", async (request, response) => {
+    try {
+      if (!request.orbitFolderId)
+        throw new Error("A folder session is required.");
+      response.json(await exportFolder(request.orbitConfig.workspace));
+    } catch (error) {
+      response.status(400).json({ error: publicPathError(error).message });
+    }
+  });
+  app.post("/api/workspace/import", async (request, response) => {
+    try {
+      if (!request.orbitFolderId)
+        throw new Error("Select a folder before importing files.");
+      const result = await importFolder(
+        request.orbitConfig.workspace,
+        request.body?.files,
+        request.body?.reset !== false,
+      );
+      response.json({ folderId: request.orbitFolderId, ...result });
+    } catch (error) {
+      response.status(400).json({ error: publicPathError(error).message });
+    }
+  });
+  app.delete("/api/workspace/import", async (request, response) => {
+    try {
+      if (!request.orbitFolderId)
+        throw new Error("A folder session is required.");
+      await deleteImportedFolder(request.orbitConfig.workspace);
+      response.json({ removed: true });
     } catch (error) {
       response.status(400).json({ error: publicPathError(error).message });
     }

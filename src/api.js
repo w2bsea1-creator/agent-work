@@ -1,8 +1,10 @@
 export async function api(path, options = {}) {
+  const { folderId, ...fetchOptions } = options;
   const response = await fetch(path, {
-    ...options,
+    ...fetchOptions,
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(folderId ? { "X-Orbit-Folder": folderId } : {}),
       ...options.headers,
     },
   });
@@ -22,7 +24,10 @@ export async function api(path, options = {}) {
 export async function streamChat(body, { signal, onEvent }) {
   const response = await fetch("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(body.folderId ? { "X-Orbit-Folder": body.folderId } : {}),
+    },
     body: JSON.stringify(body),
     signal,
   });

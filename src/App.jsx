@@ -34,6 +34,17 @@ import {
   uid,
 } from "./api.js";
 import {
+  downloadFolder,
+  downloadText,
+  folderChunks,
+  folderEntries,
+  folderId,
+  readDirectoryFiles,
+  readDirectoryHandle,
+  readFolderFile,
+  writeFolderFile,
+} from "./folder.js";
+import {
   ConfigModal,
   Drawer,
   IconButton,
@@ -165,10 +176,18 @@ export default function App() {
   const [filesLoading, setFilesLoading] = useState(false);
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState("");
+  const [folder, setFolder] = useState(null);
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [folderSyncing, setFolderSyncing] = useState(false);
   const [scrollAway, setScrollAway] = useState(false);
   const request = useRef(null);
+  const configRequest = useRef(null);
+  const folderRef = useRef(null);
+  const syncQueue = useRef(Promise.resolve());
+  const syncCount = useRef(0);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
+  const folderInputRef = useRef(null);
   const searchRef = useRef(null);
   const messagesRef = useRef(null);
   const plusRef = useRef(null);
@@ -185,7 +204,8 @@ export default function App() {
   const closeConfig = useCallback(() => setConfigOpen(false), []);
 
   useEffect(() => {
-    api("/api/config")
+    configRequest.current = api("/api/config");
+    configRequest.current
       .then((value) => {
         setConfig(value);
         setConfigError("");
@@ -250,21 +270,364 @@ export default function App() {
   );
 
   const refreshFiles = useCallback(async () => {
+    const id = folderRef.current?.id;
     setFilesLoading(true);
     try {
-      const data = await api("/api/workspace");
-      setFiles(data.entries || []);
-      setFileError("");
+      const data = await api("/api/workspace", { folderId: id });
+      if (folderRef.current?.id === id) {
+        const entries = new Map(
+          (data.entries || []).map((entry) => [entry.path, entry]),
+        );
+        if (id && folderRef.current.working)
+          for (const entry of folderEntries(
+            Array.from(folderRef.current.working, ([path, content]) => ({
+              path,
+              content,
+            })),
+          ))
+            if (!entries.has(entry.path)) entries.set(entry.path, entry);
+        setFiles(Array.from(entries.values()));
+        setFileError("");
+      }
     } catch (error) {
-      setFileError(error.message);
+      if (folderRef.current?.id === id) {
+        if (
+          id &&
+          folderRef.current.working &&
+          /folder copy is no longer available/i.test(error.message)
+        ) {
+          setFiles(
+            folderEntries(
+              Array.from(folderRef.current.working, ([path, content]) => ({
+                path,
+                content,
+              })),
+            ),
+          );
+          setFileError("");
+        } else setFileError(error.message);
+      }
     } finally {
-      setFilesLoading(false);
+      if (folderRef.current?.id === id) setFilesLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (panel === "files") refreshFiles();
-  }, [panel, refreshFiles]);
+  }, [panel, refreshFiles, folder?.id]);
+
+  useEffect(() => {
+    const cleanup = (event) => {
+      if (event.persisted || !folderRef.current) return;
+      const id = folderRef.current.id;
+      fetch("/api/workspace/import", {
+        method: "DELETE",
+        headers: { "X-Orbit-Folder": id },
+        keepalive: true,
+      }).catch(() => {});
+    };
+    window.addEventListener("pagehide", cleanup);
+    return () => window.removeEventListener("pagehide", cleanup);
+  }, []);
+
+  function updateFolder(id, update) {
+    const current = folderRef.current;
+    if (!current || current.id !== id) return;
+    const next = { ...current, ...update };
+    folderRef.current = next;
+    setFolder(next);
+  }
+
+  function clearFolderCopy(id) {
+    if (id)
+      api("/api/workspace/import", { method: "DELETE", folderId: id }).catch(
+        () => {},
+      );
+  }
+
+  async function uploadFolderFiles(id, files) {
+    const chunks = folderChunks(files);
+    for (const [index, chunk] of chunks.entries())
+      await api("/api/workspace/import", {
+        method: "POST",
+        folderId: id,
+        body: JSON.stringify({ files: chunk, reset: index === 0 }),
+      });
+  }
+
+  async function activateFolder(selected, handle = null) {
+    const id = folderId();
+    setFolderBusy(true);
+    try {
+      if (configRequest.current) await configRequest.current.catch(() => {});
+      await uploadFolderFiles(id, selected.files);
+      const previous = folderRef.current;
+      const next = {
+        id,
+        name: selected.name,
+        kind: handle ? "direct" : "import",
+        handle,
+        baseline: new Map(
+          selected.files.map((item) => [item.path, item.content]),
+        ),
+        working: new Map(
+          selected.files.map((item) => [item.path, item.content]),
+        ),
+        dirty: new Set(),
+        conflicts: new Set(),
+        error: "",
+        skipped: selected.skipped,
+        limited: selected.limited,
+      };
+      folderRef.current = next;
+      setFolder(next);
+      setAttachments([]);
+      setFiles([]);
+      setFile(null);
+      setFileError("");
+      setPanel("files");
+      setSidebarOpen(false);
+      if (previous) clearFolderCopy(previous.id);
+      notify(
+        `${selected.name} ${handle ? "opened" : "imported"}: ${selected.files.length} text file${selected.files.length === 1 ? "" : "s"}.`,
+      );
+    } catch (error) {
+      clearFolderCopy(id);
+      notify(error.message || "Could not open that folder.");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  function importFolderPicker() {
+    if (streaming || uploading || folderSyncing) return;
+    setPlusOpen(false);
+    folderInputRef.current?.click();
+  }
+
+  async function openFolder() {
+    if (streaming || uploading || folderBusy || folderSyncing) return;
+    setPlusOpen(false);
+    if (typeof window.showDirectoryPicker !== "function") {
+      notify("This browser imports a copy. Download changes to save them.");
+      importFolderPicker();
+      return;
+    }
+    setFolderBusy(true);
+    try {
+      const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+      const selected = await readDirectoryHandle(handle);
+      await activateFolder(selected, handle);
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      if (error.name === "NotAllowedError" || error.name === "SecurityError") {
+        notify(
+          "Direct access is unavailable here. Choose a folder to import a copy instead.",
+        );
+        importFolderPicker();
+      } else notify(error.message || "Could not open that folder.");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function importSelectedFolder(event) {
+    const selected = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!selected.length) return;
+    setFolderBusy(true);
+    try {
+      await activateFolder(await readDirectoryFiles(selected));
+    } catch (error) {
+      notify(error.message || "Could not import that folder.");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  function closeFolder() {
+    if (streaming || folderBusy || folderSyncing) return;
+    const current = folderRef.current;
+    if (!current) return;
+    clearFolderCopy(current.id);
+    folderRef.current = null;
+    setFolder(null);
+    setFiles([]);
+    setFile(null);
+    setFileError("");
+    setAttachments([]);
+    notify("Folder disconnected. Your original files were not deleted.");
+  }
+
+  async function syncFolderPaths(
+    paths,
+    id,
+    overwrite = false,
+    contents = new Map(),
+  ) {
+    const selection = folderRef.current;
+    if (!selection || selection.id !== id) return;
+    let targets = paths;
+    if (!targets) {
+      const snapshot = new Map(selection.working);
+      try {
+        const remote = await api("/api/workspace/export", { folderId: id });
+        if (remote.truncated)
+          throw new Error(
+            "The folder is too large to sync completely. Download files individually.",
+          );
+        for (const item of remote.files)
+          if (!snapshot.has(item.path)) snapshot.set(item.path, item.content);
+      } catch (error) {
+        if (!/folder copy is no longer available/i.test(error.message))
+          throw error;
+      }
+      for (const [path, content] of snapshot) contents.set(path, content);
+      targets = Array.from(snapshot)
+        .filter(
+          ([path, content]) =>
+            !selection.baseline.has(path) ||
+            selection.baseline.get(path) !== content,
+        )
+        .map(([path]) => path);
+    }
+    const dirty = new Set(selection.dirty),
+      conflicts = new Set(selection.conflicts);
+    const baseline = new Map(selection.baseline),
+      working = new Map(selection.working);
+    let failure = "";
+    for (const target of targets) {
+      if (folderRef.current?.id !== id) return;
+      try {
+        const item = contents.has(target)
+          ? { path: target, content: contents.get(target) }
+          : await api(
+              `/api/workspace/file?path=${encodeURIComponent(target)}`,
+              { folderId: id },
+            );
+        working.set(target, item.content);
+        dirty.add(target);
+        if (selection.kind === "direct") {
+          const onDisk = await readFolderFile(selection.handle, target);
+          if (
+            onDisk === null ||
+            (typeof onDisk === "string" && onDisk.includes("\0"))
+          )
+            throw new Error(
+              "This path contains a binary or oversized file and will not be overwritten.",
+            );
+          const initial = baseline.has(target)
+            ? baseline.get(target)
+            : undefined;
+          if (onDisk !== item.content && onDisk !== initial && !overwrite) {
+            conflicts.add(target);
+            failure =
+              "A file changed on disk. Review the conflict before overwriting it.";
+            continue;
+          }
+          if (onDisk !== item.content)
+            await writeFolderFile(selection.handle, target, item.content);
+          baseline.set(target, item.content);
+          dirty.delete(target);
+          conflicts.delete(target);
+        }
+      } catch (error) {
+        failure =
+          error.name === "NotAllowedError"
+            ? "Folder permission was denied. Use Retry sync to grant access again."
+            : error.message || "Could not save a file to the selected folder.";
+      }
+    }
+    updateFolder(id, { baseline, working, dirty, conflicts, error: failure });
+    if (failure) notify(failure);
+  }
+
+  function queueFolderSync(paths, id, overwrite = false, contents = new Map()) {
+    if (!id || folderRef.current?.id !== id) return;
+    syncCount.current += 1;
+    setFolderSyncing(true);
+    syncQueue.current = syncQueue.current
+      .catch(() => {})
+      .then(() => syncFolderPaths(paths, id, overwrite, contents))
+      .catch((error) => {
+        if (folderRef.current?.id === id) {
+          updateFolder(id, { error: error.message });
+          notify(error.message);
+        }
+      })
+      .finally(() => {
+        syncCount.current -= 1;
+        if (folderRef.current?.id === id)
+          setFolderSyncing(syncCount.current > 0);
+      });
+  }
+
+  async function retryFolderSync(overwrite = false) {
+    const selection = folderRef.current;
+    if (!selection || folderSyncing) return;
+    if (selection.kind === "direct" && selection.handle?.requestPermission) {
+      try {
+        const permission = await selection.handle.requestPermission({
+          mode: "readwrite",
+        });
+        if (permission !== "granted") {
+          notify("Folder write permission was not granted.");
+          return;
+        }
+      } catch (error) {
+        notify(error.message || "Could not grant folder permission.");
+        return;
+      }
+    }
+    if (
+      overwrite &&
+      !window.confirm(
+        "Overwrite the conflicting files in your selected folder with Orbit’s working copies?",
+      )
+    )
+      return;
+    const paths = Array.from(
+      new Set([...selection.dirty, ...selection.conflicts]),
+    );
+    if (paths.length)
+      queueFolderSync(paths, selection.id, overwrite, selection.working);
+    else queueFolderSync(null, selection.id, overwrite);
+  }
+
+  async function downloadSelectedFolder() {
+    const selection = folderRef.current;
+    if (!selection || folderBusy) return;
+    setFolderBusy(true);
+    try {
+      let result;
+      try {
+        result = await api("/api/workspace/export", { folderId: selection.id });
+      } catch (error) {
+        if (!/folder copy is no longer available/i.test(error.message))
+          throw error;
+      }
+      if (result?.truncated)
+        throw new Error(
+          "The folder is too large to download in one archive. Download files individually.",
+        );
+      const merged = new Map(
+        result?.files?.map((item) => [item.path, item.content]) || [],
+      );
+      for (const [name, content] of selection.working)
+        merged.set(name, content);
+      if (!merged.size)
+        throw new Error("There are no text files to download yet.");
+      downloadFolder(
+        selection.name,
+        Array.from(merged, ([path, content]) => ({ path, content })),
+      );
+      notify("Folder download started.");
+    } catch (error) {
+      notify(error.message || "Could not download this folder.");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
 
   function stop() {
     if (request.current) {
@@ -352,8 +715,9 @@ export default function App() {
   async function send(text = input, regenerate = false, requestedMode = mode) {
     const value =
       text.trim() || (attachments.length ? "Read the attached file(s)." : "");
-    if (!value || streaming || uploading) return;
+    if (!value || streaming || uploading || folderBusy) return;
     const current = active;
+    const selectedFolder = folderRef.current;
     let history = current?.messages || [];
     if (regenerate) {
       const lastUser = [...history]
@@ -410,6 +774,7 @@ export default function App() {
     const body = {
       mode: requestedMode,
       enabledTools: enabled,
+      ...(selectedFolder ? { folderId: selectedFolder.id } : {}),
       messages: nextMessages
         .filter(
           (message) =>
@@ -421,49 +786,84 @@ export default function App() {
         .map(({ role, content }) => ({ role, content })),
     };
     let finished = false;
+    const onEvent = (type, data) => {
+      if (type === "token" && data.text)
+        updateMessage(chatId, assistantMessage.id, (message) => ({
+          ...message,
+          content: message.content + data.text,
+        }));
+      if (type === "tool_start")
+        updateMessage(chatId, assistantMessage.id, (message) => ({
+          ...message,
+          tools: [
+            ...(message.tools || []),
+            { ...data, result: null, error: null },
+          ],
+        }));
+      if (type === "tool_end") {
+        const { changes, ...toolData } = data;
+        updateMessage(chatId, assistantMessage.id, (message) => ({
+          ...message,
+          tools: (message.tools || []).map((tool) =>
+            tool.id === data.id ? { ...tool, ...toolData } : tool,
+          ),
+        }));
+        if (selectedFolder && data.result && !data.error) {
+          if (changes?.length) {
+            const working = new Map(
+              folderRef.current?.working || selectedFolder.working,
+            );
+            for (const item of changes) working.set(item.path, item.content);
+            updateFolder(selectedFolder.id, { working });
+            queueFolderSync(
+              changes.map((item) => item.path),
+              selectedFolder.id,
+              false,
+              new Map(changes.map((item) => [item.path, item.content])),
+            );
+          } else if (
+            ["write_file", "edit_file"].includes(data.name) &&
+            data.result.path
+          )
+            queueFolderSync([data.result.path], selectedFolder.id);
+        }
+      }
+      if (type === "error") {
+        updateMessage(chatId, assistantMessage.id, (message) => ({
+          ...message,
+          status: "error",
+          content: message.content
+            ? `${message.content}\n\n${data.message}`
+            : data.message,
+        }));
+        finished = true;
+      }
+      if (type === "done") {
+        updateMessage(chatId, assistantMessage.id, (message) => ({
+          ...message,
+          status: "done",
+        }));
+        finished = true;
+      }
+    };
     try {
-      await streamChat(body, {
-        signal: controller.signal,
-        onEvent: (type, data) => {
-          if (type === "token" && data.text)
-            updateMessage(chatId, assistantMessage.id, (message) => ({
-              ...message,
-              content: message.content + data.text,
-            }));
-          if (type === "tool_start")
-            updateMessage(chatId, assistantMessage.id, (message) => ({
-              ...message,
-              tools: [
-                ...(message.tools || []),
-                { ...data, result: null, error: null },
-              ],
-            }));
-          if (type === "tool_end")
-            updateMessage(chatId, assistantMessage.id, (message) => ({
-              ...message,
-              tools: (message.tools || []).map((tool) =>
-                tool.id === data.id ? { ...tool, ...data } : tool,
-              ),
-            }));
-          if (type === "error") {
-            updateMessage(chatId, assistantMessage.id, (message) => ({
-              ...message,
-              status: "error",
-              content: message.content
-                ? `${message.content}\n\n${data.message}`
-                : data.message,
-            }));
-            finished = true;
-          }
-          if (type === "done") {
-            updateMessage(chatId, assistantMessage.id, (message) => ({
-              ...message,
-              status: "done",
-            }));
-            finished = true;
-          }
-        },
-      });
+      try {
+        await streamChat(body, { signal: controller.signal, onEvent });
+      } catch (error) {
+        if (
+          !selectedFolder ||
+          folderRef.current?.id !== selectedFolder.id ||
+          controller.signal.aborted ||
+          !/folder copy is no longer available/i.test(error.message)
+        )
+          throw error;
+        const current = folderRef.current;
+        await uploadFolderFiles(
+          current.id,
+          Array.from(current.working, ([path, content]) => ({ path, content })),
+        );
+        await streamChat(body, { signal: controller.signal, onEvent });
+      }
       if (!finished && !controller.signal.aborted)
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
@@ -493,15 +893,25 @@ export default function App() {
   }
 
   async function openFile(path) {
+    const id = folderRef.current?.id;
     setFileError("");
     setFile(null);
+    if (id && folderRef.current?.working?.has(path)) {
+      setFile({ path, content: folderRef.current.working.get(path) });
+      return;
+    }
     try {
       const data = await api(
         `/api/workspace/file?path=${encodeURIComponent(path)}`,
+        { folderId: id },
       );
-      setFile(data);
+      if (folderRef.current?.id === id) setFile(data);
     } catch (error) {
-      setFileError(error.message);
+      if (folderRef.current?.id === id) {
+        if (id && folderRef.current.working?.has(path))
+          setFile({ path, content: folderRef.current.working.get(path) });
+        else setFileError(error.message);
+      }
     }
   }
 
@@ -527,8 +937,14 @@ export default function App() {
         const content = await item.text();
         const data = await api("/api/workspace/file", {
           method: "POST",
+          folderId: folderRef.current?.id,
           body: JSON.stringify({ path: item.name, content }),
         });
+        const selection = folderRef.current;
+        if (selection)
+          updateFolder(selection.id, {
+            working: new Map(selection.working).set(data.path, content),
+          });
         setAttachments((old) => [
           ...old.filter((file) => file.path !== data.path),
           { name: item.name, path: data.path },
@@ -650,6 +1066,16 @@ export default function App() {
             <ChevronRight size={15} />
           </button>
           <button
+            className="nav-item"
+            type="button"
+            onClick={openFolder}
+            disabled={streaming || uploading || folderBusy || folderSyncing}
+          >
+            <FolderOpen size={19} />
+            <span>{folderBusy ? "Opening folder…" : "Open folder"}</span>
+            <Plus size={15} />
+          </button>
+          <button
             className={`nav-item ${panel === "activity" ? "nav-active" : ""}`}
             type="button"
             onClick={() => {
@@ -755,7 +1181,12 @@ export default function App() {
             <span className="breadcrumb-icon">
               <FolderOpen size={19} />
             </span>
-            <span className="breadcrumb-workspace">Workspace</span>
+            <span
+              className="breadcrumb-workspace"
+              title={folder?.name || "Workspace"}
+            >
+              {folder?.name || "Workspace"}
+            </span>
             <ChevronRight size={15} />
             <strong>{active?.title || "New chat"}</strong>
           </div>
@@ -917,6 +1348,36 @@ export default function App() {
                     send();
                   }}
                 >
+                  {folder && (
+                    <div
+                      className="folder-chip"
+                      title={
+                        folder.kind === "direct"
+                          ? "Agent edits save back to this folder."
+                          : "Imported copy. Download changes to save them."
+                      }
+                    >
+                      <FolderOpen size={14} />
+                      <span>{folder.name}</span>
+                      <small>
+                        {folder.kind === "direct"
+                          ? folderSyncing
+                            ? "Syncing…"
+                            : folder.conflicts.size
+                              ? "Needs attention"
+                              : "Direct access"
+                          : "Imported copy"}
+                      </small>
+                      <button
+                        type="button"
+                        aria-label="Disconnect folder"
+                        onClick={closeFolder}
+                        disabled={streaming || folderBusy || folderSyncing}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  )}
                   {attachments.length > 0 && (
                     <div className="attachments">
                       {attachments.map((attachment) => (
@@ -985,6 +1446,22 @@ export default function App() {
                               <Paperclip size={17} />
                               <span>
                                 Attach a text file<small>Up to 100 KB</small>
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={openFolder}
+                              disabled={
+                                streaming ||
+                                uploading ||
+                                folderBusy ||
+                                folderSyncing
+                              }
+                            >
+                              <FolderOpen size={17} />
+                              <span>
+                                Open folder
+                                <small>Choose a folder on your device</small>
                               </span>
                             </button>
                             <button
@@ -1099,12 +1576,32 @@ export default function App() {
                   setFileError("");
                 }}
                 onRefresh={refreshFiles}
+                onDownloadFile={(item) => downloadText(item.path, item.content)}
+                folder={folder}
+                folderBusy={folderBusy}
+                folderSyncing={folderSyncing}
+                folderLocked={streaming || uploading}
+                onOpenFolder={openFolder}
+                onImportFolder={importFolderPicker}
+                onCloseFolder={closeFolder}
+                onDownloadFolder={downloadSelectedFolder}
+                onRetryFolder={retryFolderSync}
                 activity={activity}
               />
             </>
           )}
         </div>
       </main>
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        webkitdirectory=""
+        directory=""
+        className="hidden-input"
+        onChange={importSelectedFolder}
+        aria-label="Import folder copy"
+      />
       <input
         ref={fileRef}
         type="file"

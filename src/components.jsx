@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleHelp,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   Folder,
@@ -253,6 +254,12 @@ export function ConfigModal({ config, onClose, onCopy }) {
           Web search uses Tavily. Set <code>TAVILY_API_KEY</code> on the server
           to enable it; public GitHub access works without a token.
         </p>
+        <p className="config-note">
+          Opening a folder sends only eligible text files to this Orbit server
+          for tools to work on. Direct browser access is optional; imported
+          copies can be downloaded. A configured AI model may receive file
+          contents when you ask the agent to use them.
+        </p>
         {config?.workspacePersistent === false && (
           <p className="config-note">
             This published workspace is isolated per browser and temporary.
@@ -263,7 +270,7 @@ export function ConfigModal({ config, onClose, onCopy }) {
       </div>
       <div className="modal-footer">
         <span>
-          <CircleHelp size={16} /> Your workspace stays local.
+          <CircleHelp size={16} /> Folder access requires your permission.
         </span>
         <button className="primary-button" type="button" onClick={onClose}>
           Got it <ArrowRight size={16} />
@@ -431,6 +438,16 @@ export function Drawer({
   onFile,
   onBack,
   onRefresh,
+  onDownloadFile,
+  folder,
+  folderBusy,
+  folderSyncing,
+  folderLocked,
+  onOpenFolder,
+  onImportFolder,
+  onCloseFolder,
+  onDownloadFolder,
+  onRetryFolder,
   activity,
 }) {
   return (
@@ -462,6 +479,117 @@ export function Drawer({
       </div>
       {panel === "files" ? (
         <>
+          <div className="folder-panel">
+            <div className="folder-panel-heading">
+              <FolderOpen size={18} />
+              <div>
+                <strong>{folder?.name || "Work with your own folder"}</strong>
+                <small>
+                  {folder
+                    ? folder.kind === "direct"
+                      ? "Direct access · Agent edits save back"
+                      : "Imported copy · Download to keep changes"
+                    : "Only the folder you choose is accessible."}
+                </small>
+              </div>
+            </div>
+            <div className="folder-actions">
+              <button
+                type="button"
+                onClick={onOpenFolder}
+                disabled={folderBusy || folderSyncing || folderLocked}
+              >
+                <FolderOpen size={14} />
+                {folderBusy
+                  ? "Opening…"
+                  : folder
+                    ? "Change folder"
+                    : "Open folder"}
+              </button>
+              {folder ? (
+                <button
+                  type="button"
+                  onClick={onDownloadFolder}
+                  disabled={folderBusy || folderSyncing || folderLocked}
+                >
+                  <Download size={14} />
+                  Download folder
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onImportFolder}
+                  disabled={folderBusy || folderLocked}
+                >
+                  <Download size={14} />
+                  Import a copy
+                </button>
+              )}
+            </div>
+            {folder ? (
+              <>
+                <p>
+                  {folder.kind === "direct"
+                    ? "Orbit uses a working copy on this server; agent text edits sync to your selected folder. Reopen it after a page reload."
+                    : "Orbit can edit this working copy, not your original folder. Download individual files or a ZIP to save changes. Reimport after a page reload."}
+                </p>
+                {folder.skipped > 0 && (
+                  <p className="folder-warning">
+                    {folder.skipped} item
+                    {folder.skipped === 1 ? " was" : "s were"} skipped (binary,
+                    protected, or over the text limit).
+                    {folder.limited ? " The folder limit was reached." : ""}
+                  </p>
+                )}
+                {folder.error && (
+                  <p className="folder-warning">{folder.error}</p>
+                )}
+                {folder.kind === "direct" &&
+                  (folder.conflicts.size > 0 || folder.error) && (
+                    <div className="folder-actions">
+                      <button
+                        type="button"
+                        onClick={() => onRetryFolder(false)}
+                        disabled={folderSyncing}
+                      >
+                        Retry sync
+                      </button>
+                      {folder.conflicts.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryFolder(true)}
+                          disabled={folderSyncing}
+                        >
+                          Overwrite conflicts
+                        </button>
+                      )}
+                    </div>
+                  )}
+                {folder.kind === "import" && folder.dirty.size > 0 && (
+                  <p className="folder-warning">
+                    {folder.dirty.size} file
+                    {folder.dirty.size === 1 ? " has" : "s have"} changes to
+                    download.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="disconnect-folder"
+                  onClick={onCloseFolder}
+                  disabled={folderBusy || folderSyncing || folderLocked}
+                >
+                  Disconnect folder
+                </button>
+              </>
+            ) : (
+              <p>
+                Supported browsers can grant direct read/write access.
+                Otherwise, import a copy and download your changes. Up to 200
+                text files, 200 KB each (3 MB total); protected files are
+                excluded.
+              </p>
+            )}
+          </div>
           <div className="drawer-toolbar">
             <button type="button" onClick={file ? onBack : onRefresh}>
               {file ? (
@@ -470,7 +598,7 @@ export function Drawer({
                 </>
               ) : (
                 <>
-                  <Folder size={15} /> workspace
+                  <Folder size={15} /> {folder?.name || "workspace"}
                 </>
               )}
             </button>
@@ -483,6 +611,12 @@ export function Drawer({
               <div>
                 <FileText size={16} />
                 <strong>{file.path}</strong>
+                <IconButton
+                  label="Download file"
+                  onClick={() => onDownloadFile(file)}
+                >
+                  <Download size={16} />
+                </IconButton>
               </div>
               <pre>{file.content || "(empty file)"}</pre>
             </div>
@@ -551,7 +685,11 @@ export function Drawer({
       <div className="drawer-footer">
         <span className="tiny-dot" />{" "}
         {panel === "files"
-          ? "Files stay in your local workspace."
+          ? folder
+            ? folder.kind === "direct"
+              ? "Only this folder is connected to your device."
+              : "This is an imported copy; download to keep changes."
+            : "Files stay in your Orbit workspace."
           : "Tool results are shown as they happen."}
       </div>
     </aside>
