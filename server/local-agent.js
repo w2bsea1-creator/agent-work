@@ -1,0 +1,519 @@
+import { randomUUID } from "node:crypto";
+import { executeTool } from "./tools.js";
+
+const website = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Orbit site</title>
+  <style>
+    * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 2rem; font-family: system-ui, sans-serif; background: #111216; color: #f6f6f7; } main { max-width: 680px; } span { color: #ff784f; } h1 { font-size: clamp(3rem, 9vw, 6rem); line-height: .95; letter-spacing: -.07em; margin: 1rem 0; } p { color: #a0a1aa; line-height: 1.7; } a { color: #ff784f; }
+  </style>
+</head>
+<body>
+  <main><span>HELLO, WORLD.</span><h1>Make something <span>great.</span></h1><p>This website was created by Orbit. Edit this file and make it yours.</p><a href="mailto:hello@example.com">Say hello &rarr;</a></main>
+</body>
+</html>
+`;
+
+const help = `### What I can do
+
+- **Files** — list, read, create, edit, and summarize workspace files.
+- **Terminal** — run safe commands and project checks.
+- **GitHub** — look up public repositories, issues, and pull requests.
+- **Web search** — search the web when Tavily is configured.
+- **Planning** — turn an idea into a practical checklist.
+
+The local agent runs real tools without a model. Connect an AI model in Settings for open-ended conversations and more complex reasoning.`;
+
+const generic = `I can carry out workspace tasks, run safe commands, and look up GitHub repositories. Try “list files”, “read README.md”, “create a file called notes.txt”, or “build a website”. For open-ended AI conversation, connect a model in Settings.`;
+
+function splitTasks(prompt) {
+  const parts = [];
+  let current = "";
+  let quote = "";
+  for (let index = 0; index < prompt.length; index += 1) {
+    const character = prompt[index];
+    if (quote) {
+      current += character;
+      if (character === quote && prompt[index - 1] !== "\\") quote = "";
+      continue;
+    }
+    if (["'", '"', "`"].includes(character)) {
+      quote = character;
+      current += character;
+      continue;
+    }
+    if (character === ";") {
+      if (current.trim()) parts.push(current.trim());
+      current = "";
+      continue;
+    }
+    const rest = prompt.slice(index);
+    const separator = rest.match(
+      /^(?:\band\s+then\b|\bthen\b|\bafter that\b|\band\s+(?=(?:list|show|read|open|write|create|build|run|execute|search|look up|summarize)\b))/i,
+    );
+    if (separator && (index === 0 || /\s/.test(prompt[index - 1]))) {
+      if (current.trim()) parts.push(current.trim());
+      current = "";
+      index += separator[0].length - 1;
+      continue;
+    }
+    current += character;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+function attachmentPath(prompt) {
+  const match = prompt.match(/Attached files?:\s*`([^`]+)`/i);
+  return match?.[1] || null;
+}
+
+function explicitPath(prompt) {
+  const namedQuoted = prompt.match(
+    /(?:file|filename|path|named|called|at|as)\s+(?:(?:named|called|at|as)\s+)?["'`]([^"'`\n]+\.[A-Za-z0-9_-]+)["'`]/i,
+  );
+  if (namedQuoted) return namedQuoted[1].trim();
+  const named = prompt.match(
+    /(?:file|filename|path|named|called|at|as)\s+(?:(?:named|called|at|as)\s+)?([\w.-]+(?:\/[\w.-]+)*\.[\w-]+)/i,
+  );
+  if (named) return named[1];
+  const quoted = prompt.match(/["'`]([^"'`\n]+\.[A-Za-z0-9_-]+)["'`]/);
+  if (quoted) return quoted[1].trim();
+  const generic = prompt.match(
+    /(?:^|\s)([\w.-]+(?:\/[\w.-]+)*\.[\w-]+)(?=$|[\s,;])/i,
+  );
+  if (generic) return generic[1];
+  if (/\breadme\b/i.test(prompt)) return "README.md";
+  return null;
+}
+
+function extractContent(prompt) {
+  const quoted = prompt.match(
+    /(?:with (?:the )?(?:content|text)|containing|that says|saying|content:)\s*[:=]?\s*["'`]([^"'`]+)["'`]/i,
+  );
+  if (quoted) return quoted[1].replace(/\\n/g, "\n");
+  const plain = prompt.match(
+    /(?:with (?:the )?(?:content|text)|containing|that says|saying|content:)\s*[:=]?\s*(.+)$/i,
+  );
+  if (plain) return plain[1].trim();
+  const beforePath = prompt.match(
+    /(?:write|save)\s+["'`]([^"'`]+)["'`]\s+(?:to|in)\s+/i,
+  );
+  return beforePath?.[1] || null;
+}
+
+function editRequest(prompt) {
+  const quoted = prompt.match(
+    /replace\s+["'`]([^"'`]+)["'`]\s+with\s+["'`]([^"'`]*)["'`]/i,
+  );
+  if (quoted) return { oldText: quoted[1], newText: quoted[2] };
+  const plain = prompt.match(
+    /replace\s+(.+?)\s+with\s+(.+?)(?:\s+(?:in|on)\s+|$)/i,
+  );
+  return plain ? { oldText: plain[1].trim(), newText: plain[2].trim() } : null;
+}
+
+function commandRequest(prompt) {
+  const cleaned = prompt.trim().replace(/[.!?]+$/, "");
+  const explicit = cleaned.match(
+    /^(?:please\s+)?(?:run|execute|command)\s+(.+)$/i,
+  );
+  if (explicit) return explicit[1].replace(/^`(.+)`$/, "$1").trim();
+  if (
+    /^(?:ls|pwd|git\s+(?:status|diff|log|branch)|npm\s+(?:test|run)|node\s+--version|python(?:3)?\s+--version|rg\s+)/i.test(
+      cleaned,
+    )
+  )
+    return cleaned;
+  if (/\b(run|execute)\s+(?:the\s+)?tests?\b/i.test(cleaned)) return "npm test";
+  if (/\b(build|compile)\s+(?:the\s+)?project\b/i.test(cleaned))
+    return "npm run build";
+  if (/\blint\s+(?:the\s+)?project\b/i.test(cleaned)) return "npm run lint";
+  if (/\bcheck\s+(?:the\s+)?project\b/i.test(cleaned)) return "npm run check";
+  return null;
+}
+
+function folderPath(prompt) {
+  const match = prompt.match(
+    /(?:in|from|inside)\s+(?:the\s+)?(?:folder\s+)?["'`]([^"'`]+)["'`]|(?:in|from|inside)\s+(?:the\s+)?folder\s+([\w.-]+(?:\/[\w.-]+)*)/i,
+  );
+  return match?.[1] || match?.[2] || null;
+}
+
+function projectPlan(prompt) {
+  const topic = prompt
+    .replace(
+      /^(?:please\s+)?(?:help me\s+)?(?:make|create|write|draft|build)\s+(?:a\s+)?(?:project\s+)?(?:plan|roadmap)(?:\s+for)?\s*/i,
+      "",
+    )
+    .trim();
+  const title = topic
+    ? `Project plan: ${topic.replace(/[.!?]+$/, "")}`
+    : "A simple project plan";
+  return `### ${title}\n\n1. **Define the goal** — identify the problem, audience, and success criteria.\n2. **Choose the MVP** — list the two or three features that deliver the core value.\n3. **Set up the project** — choose the stack, repository, and basic folder structure.\n4. **Build and verify** — implement in small steps and run tests after each change.\n5. **Launch and improve** — collect feedback, monitor errors, and iterate.`;
+}
+
+function overview(file) {
+  const lines = file.content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const headings = lines
+    .filter((line) => /^#{1,3}\s/.test(line))
+    .map((line) => line.replace(/^#{1,3}\s+/, ""))
+    .slice(0, 6);
+  const prose = lines
+    .filter((line) => !/^(#|```|[-*]\s|\d+\.)/.test(line))
+    .slice(0, 3);
+  const words = file.content.trim()
+    ? file.content.trim().split(/\s+/).length
+    : 0;
+  return `### File overview: ${file.path}\n\n- **${words} words** across **${file.content.split(/\r?\n/).length} lines**.${headings.length ? `\n- **Sections:** ${headings.join(", ")}.` : ""}${prose.length ? `\n\n${prose.map((line) => `> ${line.slice(0, 240)}`).join("\n")}` : ""}`;
+}
+
+function arithmetic(prompt) {
+  const match = prompt.match(
+    /^(?:what is|calculate|compute|solve)?\s*(-?\d+(?:\.\d+)?\s*[+\-*/]\s*-?\d+(?:\.\d+)?)(?:\s*\?)?$/i,
+  );
+  if (!match) return null;
+  const values = match[1].match(
+    /(-?\d+(?:\.\d+)?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)/,
+  );
+  if (!values) return null;
+  const left = Number(values[1]);
+  const right = Number(values[3]);
+  const result =
+    values[2] === "+"
+      ? left + right
+      : values[2] === "-"
+        ? left - right
+        : values[2] === "*"
+          ? left * right
+          : right === 0
+            ? null
+            : left / right;
+  return result === null
+    ? "Division by zero is undefined."
+    : `${left} ${values[2]} ${right} = **${Number(result.toFixed(10))}**`;
+}
+
+export async function runLocalAgent({
+  messages,
+  mode,
+  enabled,
+  config,
+  signal,
+  emit,
+}) {
+  const latest = [...messages]
+    .reverse()
+    .find((message) => message.role === "user");
+  const prompt = latest?.content || "";
+  const attached = attachmentPath(prompt);
+  const mainPrompt = prompt.replace(/\n\nAttached files?:.*$/is, "").trim();
+  const text = (value) => emit("token", { text: value });
+  const available = (group) => enabled.includes(group);
+  const call = async (name, args) => {
+    const id = `local-${randomUUID()}`;
+    emit("tool_start", { id, name, args });
+    try {
+      const result = await executeTool(name, args, config, signal);
+      emit("tool_end", { id, name, args, result });
+      return result;
+    } catch (error) {
+      emit("tool_end", { id, name, args, error: error.message });
+      throw error;
+    }
+  };
+
+  if (/^(hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(mainPrompt)) {
+    return text(
+      "Hello! I’m Orbit, your workspace agent. Tell me what you want to build, inspect, or run, and I’ll use the available tools to help.",
+    );
+  }
+  if (/^(thanks|thank you|thankyou)[!.?\s]*$/i.test(mainPrompt))
+    return text("You’re welcome! Let me know what you’d like to do next.");
+  if (
+    /^(?:help|features|tools|functions)[!.?\s]*$|\b(what can you do|who are you)\b/i.test(
+      mainPrompt,
+    )
+  )
+    return text(help);
+  const calculation = arithmetic(mainPrompt);
+  if (calculation) return text(calculation);
+
+  const tasks = splitTasks(mainPrompt).filter(Boolean);
+  if (!tasks.length && attached) tasks.push("read the attached file");
+  if (mode === "chat") {
+    if (/\b(plan|roadmap|steps|project idea)\b/i.test(mainPrompt))
+      return text(projectPlan(mainPrompt));
+    if (
+      /\b(file|files|folder|workspace|website|command|terminal|search|github|run|build|create|write|edit)\b/i.test(
+        mainPrompt,
+      )
+    )
+      return text(
+        "Switch to **Agent** mode to run workspace tasks and tools. I can still help with simple questions and planning in Chat mode.",
+      );
+    return text(generic);
+  }
+
+  let completed = 0;
+  for (const task of tasks) {
+    if (completed > 0) text("\n\n");
+    try {
+      if (signal?.aborted) throw new Error("Request cancelled.");
+      const path =
+        explicitPath(task) ||
+        (attached && /attached/i.test(task) ? attached : null);
+      const list =
+        /\b(list|show|explore|view|display)\b.*\b(files|folders?|workspace)\b|\b(files|folders?|workspace)\b.*\b(list|show|explore)\b|^ls(?:\s|$)/i.test(
+          task,
+        );
+      if (list) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to list the workspace.",
+          );
+          continue;
+        }
+        const result = await call("list_files", {
+          path: path || folderPath(task) || ".",
+          depth: 2,
+        });
+        text(
+          result.entries.length
+            ? `### Files in your workspace\n\n${result.entries.map((entry) => `- ${entry.type === "directory" ? "📁" : "📄"} \`${entry.path}\``).join("\n")}`
+            : "Your workspace is empty.",
+        );
+        completed += 1;
+        continue;
+      }
+
+      if (/\b(summarize|summary|overview)\b/i.test(task) && path) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to read files.",
+          );
+          continue;
+        }
+        const result = await call("read_file", { path });
+        text(overview(result));
+        completed += 1;
+        continue;
+      }
+
+      if (
+        /\b(read|open|show|cat)\b/i.test(task) &&
+        (path || /attached/i.test(task))
+      ) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to read files.",
+          );
+          continue;
+        }
+        if (!path) {
+          text("Specify the file path you want me to read.");
+          continue;
+        }
+        const result = await call("read_file", { path });
+        text(
+          `### ${result.path}\n\n${result.content.trim() ? `\`\`\`text\n${result.content.trimEnd()}\n\`\`\`` : "(empty file)"}`,
+        );
+        completed += 1;
+        continue;
+      }
+
+      if (/\b(edit|update|replace)\b/i.test(task) && path) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to edit files.",
+          );
+          continue;
+        }
+        const edit = editRequest(task);
+        if (!edit) {
+          text(
+            `Tell me what to replace in \`${path}\`, for example: replace "old text" with "new text".`,
+          );
+          continue;
+        }
+        const result = await call("edit_file", {
+          path,
+          old_text: edit.oldText,
+          new_text: edit.newText,
+        });
+        text(`Updated \`${result.path}\`.`);
+        completed += 1;
+        continue;
+      }
+
+      if (
+        /\b(create|make|build|write|generate)\b.*\b(website|web site|landing page)\b/i.test(
+          task,
+        ) &&
+        !(/\bfile\b/i.test(task) && path)
+      ) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to create a website.",
+          );
+          continue;
+        }
+        const title =
+          task.match(/(?:called|named|for)\s+["']([^"']+)["']/i)?.[1] ||
+          "My Orbit site";
+        const safeTitle = title.replace(
+          /[&<>"']/g,
+          (character) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[character],
+        );
+        const result = await call("write_file", {
+          path: "index.html",
+          content: website.replace("My Orbit site", safeTitle),
+        });
+        text(
+          `### Your website is ready!\n\nI created \`${result.path}\` with a responsive layout and a dark theme. Open it from the Files panel to inspect the code.`,
+        );
+        completed += 1;
+        continue;
+      }
+
+      if (
+        /\b(create|make|write|save)\b.*\b(file|notes?)\b|\b(file|notes?)\b.*\b(create|make|write|save)\b/i.test(
+          task,
+        ) ||
+        (/\b(plan|roadmap)\b/i.test(task) &&
+          (/\b(save|file)\b/i.test(task) || path))
+      ) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to create files.",
+          );
+          continue;
+        }
+        const isPlan = /\b(plan|roadmap)\b/i.test(task);
+        const file =
+          path ||
+          (isPlan
+            ? "plan.md"
+            : /\b(notes?|note)\b/i.test(task)
+              ? "notes.txt"
+              : "untitled.txt");
+        const content =
+          extractContent(task) ||
+          (isPlan
+            ? projectPlan(task)
+            : /\b(notes?|note)\b/i.test(task)
+              ? "# My notes\n\nCreated with Orbit.\n"
+              : "Created with Orbit.\n");
+        const result = await call("write_file", { path: file, content });
+        text(
+          `Created \`${result.path}\` (${result.bytes} bytes). You can open it in the Files panel.`,
+        );
+        completed += 1;
+        continue;
+      }
+
+      const command = commandRequest(task);
+      if (command) {
+        if (!available("terminal")) {
+          text(
+            "The Terminal tool is disabled. Enable it in Agent Tools to run commands.",
+          );
+          continue;
+        }
+        const result = await call("run_command", { command });
+        text(
+          `### Command output\n\n\`\`\`text\n$ ${result.command}\n${result.stdout || result.stderr || "(no output)"}\n\`\`\`\nExit code: **${result.exit_code}**`,
+        );
+        completed += 1;
+        continue;
+      }
+
+      const github =
+        task.match(
+          /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/(?:issues|pull)\/\d+)?/i,
+        )?.[0] ||
+        (/github|repository|repo/i.test(task)
+          ? task.match(/\b([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\b/i)?.[1]
+          : null);
+      if (github) {
+        if (!available("github")) {
+          text(
+            "The GitHub tool is disabled. Enable it in Agent Tools to look up repositories.",
+          );
+          continue;
+        }
+        const result = await call("github_get", { url: github });
+        text(
+          `### ${result.full_name || result.title || "GitHub result"}\n\n${result.description || result.body || ""}\n\n${result.html_url ? `[Open on GitHub](${result.html_url})` : ""}`,
+        );
+        completed += 1;
+        continue;
+      }
+
+      if (
+        /\b(search|find|look up|research)\b/i.test(task) &&
+        !/\b(file|files|folder|workspace)\b/i.test(task)
+      ) {
+        if (!available("web")) {
+          text(
+            "Web search is disabled. Enable it in Agent Tools to search the web.",
+          );
+          continue;
+        }
+        if (!config.searchKey) {
+          text(
+            "Web search is not configured. Set `TAVILY_API_KEY` on the server to enable it.",
+          );
+          continue;
+        }
+        const query = task
+          .replace(
+            /^(?:please\s+)?(?:search(?: the web)?(?: for)?|find|look up|research|web search)\s*/i,
+            "",
+          )
+          .trim();
+        if (!query) {
+          text("Tell me what you want to search for.");
+          continue;
+        }
+        const result = await call("web_search", { query, max_results: 5 });
+        text(
+          result.results.length
+            ? result.results
+                .map(
+                  (item) =>
+                    `- [${item.title}](${item.url}) — ${item.content || ""}`,
+                )
+                .join("\n")
+            : "No web results were returned.",
+        );
+        completed += 1;
+        continue;
+      }
+
+      if (/\b(plan|roadmap|project idea|steps)\b/i.test(task)) {
+        text(projectPlan(task));
+        completed += 1;
+        continue;
+      }
+      text(generic);
+    } catch (error) {
+      text(`I couldn’t complete that task: ${error.message}`);
+      return;
+    }
+  }
+  if (!tasks.length) text(generic);
+}

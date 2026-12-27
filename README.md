@@ -1,1 +1,81 @@
-# agent-work
+# Orbit — Chat & Agent
+
+An English-language chat and agent workspace. It has a React interface, a Node/Express API, a local task agent, and an optional tool loop for an OpenAI-compatible model. Chat and Agent are separate modes: Chat talks; Agent can actually read/write files, run safe commands, and call configured tools.
+
+## Run locally
+
+Requires Node.js 22.
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The UI and API share a single port. `PORT` can override 3000. To build and serve production assets:
+
+```bash
+npm run build
+npm start
+```
+
+## Local agent and optional AI model
+
+No credentials are required for the local agent. It runs real file, terminal, and GitHub tools, supports multi-step English instructions, and can create a starter website or project plan. It is a task planner, not a general-purpose language model. Connect an OpenAI-compatible model if you also want open-ended AI conversations and more complex reasoning.
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` locally, then restart Orbit:
+
+```dotenv
+OPENAI_API_KEY=your_own_key
+AI_MODEL=gpt-4o-mini
+```
+
+You can instead set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another OpenAI-compatible provider. A custom `AI_BASE_URL` can work without a key for a local provider such as Ollama; point it at its OpenAI-compatible `/v1` endpoint and set `AI_MODEL` to an installed model. The default provider URL is `https://api.openai.com/v1`. Credentials are read only on the server; never prefix secrets with `VITE_` or put them in the browser.
+
+## What works
+
+- English interface, with Agent selected by default; Chat remains available for conversation.
+- Local task planning without credentials, plus up to 10 model/tool iterations when an AI model is configured.
+- Streaming chat UI with live tool calls, results, and cancellation.
+- File tools: list, read, create/overwrite, and edit exact text.
+- Terminal: `ls`, `pwd`, `git status/diff/log/branch`, `rg`, `npm test`, `npm run build/lint/check`, and `node`/`python` version checks. Commands have a 15-second timeout and no shell operators by default.
+- GitHub: public repository, issue, and pull request lookups. Optional `GITHUB_TOKEN` for higher limits/private access when permitted.
+- Web search: optional Tavily integration. Set `TAVILY_API_KEY` to enable it; it is clearly marked unconfigured otherwise.
+- Text attachments up to 100 KB; they are saved to `uploads/` in the workspace.
+- Local browser chat history, tool toggles, workspace file viewer, and activity panel.
+
+Try in Agent mode: `List files in my workspace`, `Read README.md`, `Create a file called notes.txt with content "Hello from Orbit"`, `Create notes.txt and then read notes.txt`, `Build a simple website`, or `Look up https://github.com/facebook/react`.
+
+## Publish to Vercel
+
+The repository includes a Vite frontend and Vercel API functions. The project builds with `npm run build` and serves `/api/*` through the included Express handler. On Vercel, each browser gets an isolated temporary workspace under `/tmp`; files can reset when the function instance is recycled. Project scripts (`npm test`, `npm run build`, etc.) and unrestricted shell access are disabled in the public serverless deployment for safety. Use the local app for persistent files and full project checks.
+
+## Workspace and safety
+
+By default files live in `data/workspace/` (ignored by Git), and a starter `README.md` is created there. To point Orbit at another project, set an **absolute** path:
+
+```dotenv
+AGENT_WORKSPACE=/absolute/path/to/your/project
+```
+
+Paths are restricted to the configured workspace, including symlink traversal checks. Sensitive names such as `.git`, `.env`, and credential files are protected. The built-in command allowlist is not a security sandbox: for example, `npm test` executes scripts from the project, so only use trusted projects. For intentionally unrestricted shell commands, set `AGENT_ALLOW_SHELL=true`; do not enable it on an untrusted or public instance. This starter has no authentication, so run it locally or add authentication before exposing it publicly. Chat history is stored in the browser, not in a database. No Supabase or Vercel setup is required to run locally.
+
+## Tests
+
+```bash
+npm test
+npm run check
+npm run build
+```
+
+## API
+
+- `GET /api/health` — server health.
+- `GET /api/config` — public provider/tool state; never returns secrets.
+- `GET /api/workspace` — workspace file listing.
+- `GET /api/workspace/file?path=README.md` — read a workspace file.
+- `POST /api/workspace/file` — save a text attachment (`{ "path": "name.txt", "content": "..." }`).
+- `POST /api/chat` — SSE response with `start`, `token`, `tool_start`, `tool_end`, `done`, and `error` events. Send `{ "mode": "agent", "enabledTools": ["files", "terminal"], "messages": [{ "role": "user", "content": "List files" }] }`.

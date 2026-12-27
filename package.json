@@ -1,0 +1,31 @@
+{
+  "name": "orbit-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server/index.js",
+    "start": "node server/index.js --production",
+    "build": "vite build",
+    "test": "node --test",
+    "check": "node --check server/index.js && node --check server/app.js && node --check server/agent.js && node --check server/tools.js && node --check server/workspace.js && node --check server/local-agent.js && node --check server/http.js && node --check api/index.js && node --check 'api/[...path].js'"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-markdown": "^9.1.0",
+    "remark-gfm": "^4.0.1",
+    "undici": "^6.29.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^6.4.1"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}

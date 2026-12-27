@@ -1,0 +1,563 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Copy,
+  ExternalLink,
+  FileText,
+  Folder,
+  FolderOpen,
+  Github,
+  Globe2,
+  LoaderCircle,
+  RefreshCw,
+  Settings2,
+  Terminal,
+  X,
+} from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+export function LogoMark({ size = 29, className = "" }) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect width="64" height="64" rx="17" fill="currentColor" />
+      <circle cx="32" cy="32" r="17" stroke="#171719" strokeWidth="4" />
+      <ellipse
+        cx="32"
+        cy="32"
+        rx="26"
+        ry="9"
+        transform="rotate(-36 32 32)"
+        stroke="#171719"
+        strokeWidth="3.5"
+      />
+      <circle cx="49" cy="18" r="4" fill="#171719" />
+    </svg>
+  );
+}
+
+export function IconButton({ children, label, className = "", ...props }) {
+  return (
+    <button
+      type="button"
+      className={`icon-button ${className}`}
+      title={label}
+      aria-label={label}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Modal({ title, children, onClose, className = "" }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const previouslyFocused = document.activeElement;
+    ref.current?.focus();
+    const handler = (event) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "Tab" && ref.current) {
+        const focusable = [
+          ...ref.current.querySelectorAll(
+            'button:not([disabled]), a[href], input, textarea, [tabindex="0"]',
+          ),
+        ];
+        if (!focusable.length) return;
+        if (event.shiftKey && document.activeElement === focusable[0]) {
+          event.preventDefault();
+          focusable[focusable.length - 1].focus();
+        }
+        if (
+          !event.shiftKey &&
+          document.activeElement === focusable[focusable.length - 1]
+        ) {
+          event.preventDefault();
+          focusable[0].focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => {
+      document.removeEventListener("keydown", handler);
+      previouslyFocused?.focus?.();
+    };
+  }, [onClose]);
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className={`modal ${className}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        ref={ref}
+      >
+        <div className="modal-header">
+          <div>
+            <span className="eyebrow">
+              <span /> ORBIT / SETUP
+            </span>
+            <h2>{title}</h2>
+          </div>
+          <IconButton label="Close dialog" onClick={onClose}>
+            <X size={20} />
+          </IconButton>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+const toolIcons = {
+  files: FolderOpen,
+  terminal: Terminal,
+  web: Globe2,
+  github: Github,
+};
+export const toolIcon = (id) => toolIcons[id] || Activity;
+
+export function ToolRow({ tool, enabled, onToggle, inModal = false }) {
+  const Icon = toolIcon(tool.id);
+  return (
+    <div className={`tool-row ${inModal ? "tool-row-modal" : ""}`}>
+      <div className={`tool-icon tool-${tool.id}`}>
+        <Icon size={17} />
+      </div>
+      <div className="tool-copy">
+        <span>{tool.name}</span>
+        {inModal && <small>{tool.description}</small>}
+      </div>
+      {!tool.available ? (
+        <button
+          className="tool-setup"
+          type="button"
+          onClick={() => onToggle(tool.id, true)}
+        >
+          Setup <ChevronRight size={13} />
+        </button>
+      ) : inModal ? (
+        <span className="tool-available">
+          <span /> Available
+        </span>
+      ) : (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-label={`Enable ${tool.name}`}
+          className={`switch ${enabled ? "on" : ""}`}
+          onClick={() => onToggle(tool.id)}
+        >
+          <span />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ConfigModal({ config, onClose, onCopy }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        "OPENAI_API_KEY=your_key_here\nAI_MODEL=gpt-4o-mini",
+      );
+      setCopied(true);
+      onCopy?.("Example copied");
+    } catch {
+      onCopy?.("Could not copy to clipboard.");
+    }
+  };
+  return (
+    <Modal title="Make Orbit yours." onClose={onClose}>
+      <p className="modal-intro">
+        Orbit’s local agent is active and can run real workspace tools without a
+        model. Connect an OpenAI-compatible model for open-ended AI chat and
+        more complex reasoning.
+      </p>
+      <div className="model-card">
+        <div className="model-card-heading">
+          <div>
+            <span className="model-icon">
+              <Settings2 size={19} />
+            </span>
+            <div>
+              <strong>AI model</strong>
+              <small>
+                {config?.mode === "live"
+                  ? config.model
+                  : "Optional — local agent is active"}
+              </small>
+            </div>
+          </div>
+          <span
+            className={`status-pill ${config?.mode === "live" ? "live" : "local"}`}
+          >
+            <i />
+            {config?.mode === "live" ? "Configured" : "Local agent"}
+          </span>
+        </div>
+        <p>
+          Copy <code>.env.example</code> to <code>.env</code>, add your own key
+          on the server, then restart Orbit. Keys stay on the server and are
+          never sent to the browser.
+        </p>
+        <div className="code-box">
+          <pre>OPENAI_API_KEY=your_key_here{"\n"}AI_MODEL=gpt-4o-mini</pre>
+          <IconButton label="Copy configuration example" onClick={copy}>
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+          </IconButton>
+        </div>
+        <p className="config-note">
+          Using a local or other OpenAI-compatible model? Set{" "}
+          <code>AI_BASE_URL</code> and <code>AI_MODEL</code> instead.
+        </p>
+      </div>
+      <div className="modal-section">
+        <h3>Optional tools</h3>
+        {(config?.tools || []).map((tool) => (
+          <ToolRow
+            key={tool.id}
+            tool={tool}
+            enabled
+            inModal
+            onToggle={() =>
+              onCopy?.(
+                tool.setup
+                  ? `Set ${tool.setup} on the server and restart Orbit.`
+                  : "This tool is ready to use.",
+              )
+            }
+          />
+        ))}
+        <p className="config-note">
+          Web search uses Tavily. Set <code>TAVILY_API_KEY</code> on the server
+          to enable it; public GitHub access works without a token.
+        </p>
+        {config?.workspacePersistent === false && (
+          <p className="config-note">
+            This published workspace is isolated per browser and temporary.
+            Files may reset when the serverless instance restarts; project
+            scripts are disabled here.
+          </p>
+        )}
+      </div>
+      <div className="modal-footer">
+        <span>
+          <CircleHelp size={16} /> Your workspace stays local.
+        </span>
+        <button className="primary-button" type="button" onClick={onClose}>
+          Got it <ArrowRight size={16} />
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function summarizeTool(tool) {
+  if (tool.args?.path) return tool.args.path;
+  if (tool.args?.command) return tool.args.command;
+  if (tool.args?.query) return tool.args.query;
+  if (tool.args?.url) return tool.args.url;
+  return "Workspace";
+}
+
+function ToolCard({ tool, compact = false }) {
+  const [open, setOpen] = useState(false);
+  const icon = tool.name?.includes("file")
+    ? FileText
+    : tool.name === "run_command"
+      ? Terminal
+      : tool.name === "github_get"
+        ? Github
+        : Globe2;
+  const Icon = icon;
+  return (
+    <div className={`tool-card ${tool.error ? "tool-error" : ""}`}>
+      <button
+        type="button"
+        className="tool-card-toggle"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
+        <span className="tool-card-icon">
+          <Icon size={16} />
+        </span>
+        <span className="tool-card-copy">
+          <strong>{tool.name?.replaceAll("_", " ") || "Tool"}</strong>
+          <small>{summarizeTool(tool)}</small>
+        </span>
+        <span
+          className={`tool-card-state ${tool.result ? "finished" : tool.error ? "failed" : "running"}`}
+        >
+          {tool.error ? (
+            "Failed"
+          ) : tool.result ? (
+            <>
+              <Check size={13} />
+              {!compact && "Done"}
+            </>
+          ) : (
+            <LoaderCircle size={15} className="spin" />
+          )}
+        </span>
+        <ChevronDown size={15} className={open ? "rotated" : ""} />
+      </button>
+      {open && (
+        <pre className="tool-output">
+          {JSON.stringify(
+            tool.error ? { error: tool.error } : tool.result || tool.args,
+            null,
+            2,
+          )}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+export function Message({ message, onCopy, onRetry }) {
+  const [copied, setCopied] = useState(false);
+  const user = message.role === "user";
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      onCopy?.("Copied to clipboard");
+    } catch {
+      onCopy?.("Could not copy to clipboard.");
+    }
+  };
+  return (
+    <article
+      className={`message ${user ? "user-message" : "assistant-message"}`}
+      aria-label={user ? "Your message" : "Orbit response"}
+    >
+      {!user && (
+        <span className="message-avatar">
+          <LogoMark size={29} />
+        </span>
+      )}
+      <div className="message-body">
+        {!user && (
+          <div className="message-heading">
+            <strong>Orbit</strong>
+            <span>{message.mode === "chat" ? "Chat" : "Agent"}</span>
+            {message.status === "streaming" && (
+              <span className="thinking-dots">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+          </div>
+        )}
+        {message.tools?.length > 0 && (
+          <div className="message-tools">
+            {message.tools.map((tool) => (
+              <ToolCard key={tool.id} tool={tool} compact />
+            ))}
+          </div>
+        )}
+        {user ? (
+          <div className="user-text">{message.content}</div>
+        ) : message.content ? (
+          <div className="markdown">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                a: ({ node, ...props }) => (
+                  <a {...props} target="_blank" rel="noreferrer noopener" />
+                ),
+              }}
+            >
+              {message.content}
+            </ReactMarkdown>
+          </div>
+        ) : message.status === "streaming" ? (
+          <div className="thinking-text">
+            Thinking<span>…</span>
+          </div>
+        ) : null}
+        {!user && message.status === "done" && (
+          <div className="message-actions">
+            <IconButton
+              label={copied ? "Copied" : "Copy response"}
+              onClick={copy}
+            >
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+            </IconButton>
+            <IconButton label="Regenerate response" onClick={onRetry}>
+              <RefreshCw size={15} />
+            </IconButton>
+          </div>
+        )}
+        {!user && message.status === "error" && (
+          <div className="message-error">
+            Something went wrong. You can try again.
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function Drawer({
+  panel,
+  onClose,
+  files,
+  filesLoading,
+  file,
+  fileError,
+  onFile,
+  onBack,
+  onRefresh,
+  activity,
+}) {
+  return (
+    <aside
+      className="drawer"
+      aria-label={panel === "files" ? "Workspace files" : "Agent activity"}
+    >
+      <div className="drawer-header">
+        <div>
+          <span className="drawer-icon">
+            {panel === "files" ? (
+              <FolderOpen size={19} />
+            ) : (
+              <Activity size={19} />
+            )}
+          </span>
+          <div>
+            <h2>{panel === "files" ? "Workspace files" : "Agent activity"}</h2>
+            <p>
+              {panel === "files"
+                ? "A safe place to build."
+                : "See what Orbit is doing."}
+            </p>
+          </div>
+        </div>
+        <IconButton label="Close panel" onClick={onClose}>
+          <X size={19} />
+        </IconButton>
+      </div>
+      {panel === "files" ? (
+        <>
+          <div className="drawer-toolbar">
+            <button type="button" onClick={file ? onBack : onRefresh}>
+              {file ? (
+                <>
+                  <ChevronRight size={15} className="back-chevron" /> Workspace
+                </>
+              ) : (
+                <>
+                  <Folder size={15} /> workspace
+                </>
+              )}
+            </button>
+            <IconButton label="Refresh files" onClick={onRefresh}>
+              <RefreshCw size={16} className={filesLoading ? "spin" : ""} />
+            </IconButton>
+          </div>
+          {file ? (
+            <div className="file-preview">
+              <div>
+                <FileText size={16} />
+                <strong>{file.path}</strong>
+              </div>
+              <pre>{file.content || "(empty file)"}</pre>
+            </div>
+          ) : fileError ? (
+            <div className="drawer-empty">
+              <CircleHelp size={28} />
+              <h3>Couldn’t open that file.</h3>
+              <p>{fileError}</p>
+              <button type="button" onClick={onBack}>
+                Go back <ArrowRight size={15} />
+              </button>
+            </div>
+          ) : (
+            <div className="file-list">
+              {files.length ? (
+                files.map((entry) => (
+                  <button
+                    type="button"
+                    key={entry.path}
+                    className={`file-entry ${entry.type === "directory" ? "directory" : ""}`}
+                    onClick={() =>
+                      entry.type !== "directory" && onFile(entry.path)
+                    }
+                    disabled={entry.type === "directory"}
+                  >
+                    <span
+                      style={{
+                        paddingLeft: `${Math.max(0, entry.path.split("/").length - 1) * 13}px`,
+                      }}
+                    >
+                      {entry.type === "directory" ? (
+                        <Folder size={17} />
+                      ) : (
+                        <FileText size={17} />
+                      )}
+                      <span>{entry.path.split("/").at(-1)}</span>
+                    </span>
+                    {entry.type !== "directory" && <ChevronRight size={14} />}
+                  </button>
+                ))
+              ) : (
+                <div className="drawer-empty">
+                  <FolderOpen size={29} />
+                  <h3>No files yet.</h3>
+                  <p>Ask the agent to create something to get started.</p>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="activity-list">
+          {activity.length ? (
+            activity.map((tool) => <ToolCard key={tool.id} tool={tool} />)
+          ) : (
+            <div className="drawer-empty">
+              <Activity size={30} />
+              <h3>No activity yet.</h3>
+              <p>
+                Run a task in Agent mode and its tool calls will show up here.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="drawer-footer">
+        <span className="tiny-dot" />{" "}
+        {panel === "files"
+          ? "Files stay in your local workspace."
+          : "Tool results are shown as they happen."}
+      </div>
+    </aside>
+  );
+}
+
+export function ExternalIcon() {
+  return <ExternalLink size={14} />;
+}
