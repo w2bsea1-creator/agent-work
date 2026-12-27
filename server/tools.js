@@ -517,11 +517,50 @@ export async function executeTool(name, args = {}, config, signal) {
   }
 }
 
-export function modelTools(config, enabled) {
-  return definitions
+export const planningTool = {
+  type: "function",
+  function: {
+    name: "update_plan",
+    description:
+      "Create or update a short, ordered task plan for the user. Use it at the start of multi-step work and update it when progress changes. It does not perform workspace actions.",
+    parameters: {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          description: "One to fifteen concise steps, in execution order.",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              status: {
+                type: "string",
+                enum: [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "blocked",
+                  "skipped",
+                ],
+              },
+              detail: { type: "string" },
+            },
+            required: ["title"],
+          },
+        },
+      },
+      required: ["steps"],
+    },
+  },
+};
+
+export function modelTools(config, enabled, planning = false) {
+  const tools = definitions
     .filter((definition) => toolAvailable(definition, config, enabled))
     .map(({ name, description, parameters }) => ({
       type: "function",
       function: { name, description, parameters },
     }));
+  return planning ? [...tools, planningTool] : tools;
 }

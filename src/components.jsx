@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
+  Circle,
   Copy,
   Download,
   ExternalLink,
@@ -14,9 +15,12 @@ import {
   FolderOpen,
   Github,
   Globe2,
+  ListChecks,
   LoaderCircle,
+  Pause,
   RefreshCw,
   Settings2,
+  ShieldAlert,
   Terminal,
   X,
 } from "lucide-react";
@@ -191,9 +195,10 @@ export function ConfigModal({ config, onClose, onCopy }) {
   return (
     <Modal title="Make Orbit yours." onClose={onClose}>
       <p className="modal-intro">
-        Orbit’s local agent is active and can run real workspace tools without a
-        model. Connect an OpenAI-compatible model for open-ended AI chat and
-        more complex reasoning.
+        Orbit’s local agent can plan tasks and run real workspace tools without
+        a model. It asks before overwriting existing files or running
+        unrestricted commands. Connect an OpenAI-compatible model for open-ended
+        AI chat and more complex reasoning.
       </p>
       <div className="model-card">
         <div className="model-card-heading">
@@ -342,7 +347,165 @@ function ToolCard({ tool, compact = false }) {
   );
 }
 
-export function Message({ message, onCopy, onRetry }) {
+const stepLabels = {
+  pending: "Pending",
+  running: "In progress",
+  completed: "Completed",
+  failed: "Failed",
+  blocked: "Needs attention",
+  skipped: "Skipped",
+  waiting: "Waiting for approval",
+};
+
+function TaskPlan({ steps }) {
+  const [open, setOpen] = useState(true);
+  const complete = steps.filter((step) => step.status === "completed").length;
+  const active = steps.find(
+    (step) => step.status === "running" || step.status === "waiting",
+  );
+  return (
+    <section className="task-plan" aria-label="Task plan">
+      <button
+        type="button"
+        className="task-plan-toggle"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
+        <span className="task-plan-icon">
+          <ListChecks size={17} />
+        </span>
+        <span className="task-plan-copy">
+          <strong>Task plan</strong>
+          <small aria-live="polite">
+            {complete} of {steps.length} complete
+            {active ? ` · ${stepLabels[active.status]}` : ""}
+          </small>
+        </span>
+        <ChevronDown size={15} className={open ? "rotated" : ""} />
+      </button>
+      {open && (
+        <ol className="task-plan-steps">
+          {steps.map((step) => {
+            const Icon =
+              step.status === "completed"
+                ? Check
+                : step.status === "running"
+                  ? LoaderCircle
+                  : step.status === "waiting"
+                    ? Pause
+                    : ["failed", "blocked"].includes(step.status)
+                      ? CircleHelp
+                      : step.status === "skipped"
+                        ? X
+                        : Circle;
+            return (
+              <li
+                key={step.id}
+                className={`task-step task-step-${step.status}`}
+              >
+                <span className="task-step-icon">
+                  <Icon
+                    size={14}
+                    className={step.status === "running" ? "spin" : ""}
+                  />
+                </span>
+                <span>
+                  <strong>{step.title}</strong>
+                  {step.detail && <small>{step.detail}</small>}
+                </span>
+                <span className="task-step-status">
+                  {stepLabels[step.status] || step.status}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function ApprovalCard({ approval, onDecision, disabled }) {
+  const [preview, setPreview] = useState(false);
+  const resolved = Boolean(approval.decision);
+  return (
+    <section
+      className={`approval-card ${resolved ? "approval-resolved" : ""}`}
+      aria-label={resolved ? "Approval decision" : "Approval needed"}
+    >
+      <div className="approval-heading">
+        <span>
+          <ShieldAlert size={17} />
+        </span>
+        <div>
+          <strong>{approval.title}</strong>
+          <small>{approval.description}</small>
+        </div>
+      </div>
+      {approval.kind === "shell" && (
+        <pre className="approval-target">{approval.target}</pre>
+      )}
+      {approval.kind === "overwrite" && approval.preview && (
+        <>
+          <button
+            type="button"
+            className="approval-preview"
+            onClick={() => setPreview(!preview)}
+            aria-expanded={preview}
+          >
+            {preview ? "Hide proposed content" : "Preview proposed content"}{" "}
+            <ChevronDown size={13} className={preview ? "rotated" : ""} />
+          </button>
+          {preview && (
+            <pre className="approval-target">
+              {approval.preview}
+              {approval.previewTruncated ? "\n…" : ""}
+            </pre>
+          )}
+        </>
+      )}
+      {resolved ? (
+        <p className="approval-decision">
+          {approval.decision === "approve"
+            ? "Approved by you."
+            : approval.decision === "deny"
+              ? "Skipped by you. The action was not run."
+              : "Stopped. The action was not run."}
+        </p>
+      ) : (
+        <div className="approval-actions">
+          <button
+            type="button"
+            className="approval-approve"
+            disabled={disabled || approval.submitting}
+            onClick={() => onDecision(approval, "approve")}
+          >
+            <Check size={15} />{" "}
+            {approval.submitting === "approve" ? "Approving…" : "Approve"}
+          </button>
+          <button
+            type="button"
+            className="approval-deny"
+            disabled={disabled || approval.submitting}
+            onClick={() => onDecision(approval, "deny")}
+          >
+            <X size={15} />{" "}
+            {approval.submitting === "deny" ? "Skipping…" : "Skip & stop"}
+          </button>
+          <small>Nothing changes until you decide.</small>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function Message({
+  message,
+  onCopy,
+  onRetry,
+  onApproval,
+  approvalDisabled,
+}) {
   const [copied, setCopied] = useState(false);
   const user = message.role === "user";
   const copy = async () => {
@@ -378,6 +541,21 @@ export function Message({ message, onCopy, onRetry }) {
             )}
           </div>
         )}
+        {message.plan?.length > 0 && <TaskPlan steps={message.plan} />}
+        {message.approvals?.length > 0 && (
+          <div className="message-approvals">
+            {message.approvals.map((approval) => (
+              <ApprovalCard
+                key={approval.id}
+                approval={approval}
+                onDecision={(action, decision) =>
+                  onApproval?.(message, action, decision)
+                }
+                disabled={approvalDisabled}
+              />
+            ))}
+          </div>
+        )}
         {message.tools?.length > 0 && (
           <div className="message-tools">
             {message.tools.map((tool) => (
@@ -405,7 +583,7 @@ export function Message({ message, onCopy, onRetry }) {
             Thinking<span>…</span>
           </div>
         ) : null}
-        {!user && message.status === "done" && (
+        {!user && ["done", "error"].includes(message.status) && (
           <div className="message-actions">
             <IconButton
               label={copied ? "Copied" : "Copy response"}

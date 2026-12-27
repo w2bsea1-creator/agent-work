@@ -20,7 +20,7 @@ npm start
 
 ## Local agent and optional AI model
 
-No credentials are required for the local agent. It runs real file, terminal, and GitHub tools, supports multi-step English instructions, and can create a starter website or project plan. It is a task planner, not a general-purpose language model. Connect an OpenAI-compatible model if you also want open-ended AI conversations and more complex reasoning.
+No credentials are required for the local agent. It runs real file, terminal, and GitHub tools, supports multi-step English instructions, and can inspect a project or create a starter website or project plan. It shows an ordered plan and live step progress in chat and asks for approval before overwriting an existing file or running an unrestricted shell command. It is a task agent, not a general-purpose language model. Connect an OpenAI-compatible model if you also want open-ended AI conversations and more complex reasoning; Orbit does not claim to be Claude or to use a Claude integration.
 
 ```bash
 cp .env.example .env
@@ -38,8 +38,9 @@ You can instead set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another Open
 ## What works
 
 - English interface, with Agent selected by default; Chat remains available for conversation.
-- Local task planning without credentials, plus up to 10 model/tool iterations when an AI model is configured.
-- Streaming chat UI with live tool calls, results, and cancellation.
+- Local task planning without credentials, plus up to 10 model/tool iterations when an AI model is configured. Multi-step prompts can use “and then”, semicolons, or numbered lines.
+- Streaming chat UI with a visible task plan, step progress, live tool calls, results, and cancellation.
+- Inline approvals for overwriting existing files and for unrestricted shell commands when explicitly enabled. Approving resumes the same task without rerunning completed steps; skipping stops it. Approval tokens are tied to the browser session and task and expire after two hours.
 - File tools: list, read, create/overwrite, and edit exact text.
 - Terminal: `ls`, `pwd`, `git status/diff/log/branch`, `rg`, `npm test`, `npm run build/lint/check`, and `node`/`python` version checks. Commands have a 15-second timeout and no shell operators by default.
 - GitHub: public repository, issue, and pull request lookups. Optional `GITHUB_TOKEN` for higher limits/private access when permitted.
@@ -48,7 +49,7 @@ You can instead set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another Open
 - Open a local folder from the browser: supported browsers grant read/write access to the selected folder, and agent text edits sync back. Other browsers can import a copy; download edited files or a ZIP to save them.
 - Local browser chat history, tool toggles, workspace file viewer, and activity panel.
 
-Try in Agent mode: `List files in my workspace`, `Read README.md`, `Create a file called notes.txt with content "Hello from Orbit"`, `Create notes.txt and then read notes.txt`, `Build a simple website`, or `Look up https://github.com/facebook/react`.
+Try in Agent mode: `List files in my workspace`, `Inspect the project`, `Read README.md`, `Create a file called notes.txt with content "Hello from Orbit"`, `Create notes.txt and then read notes.txt`, `Build a simple website`, or `Look up https://github.com/facebook/react`.
 
 ## Publish to Vercel
 
@@ -88,4 +89,4 @@ npm run build
 - `POST /api/workspace/import` — create or replace a selected-folder working copy. Send `X-Orbit-Folder` (a UUID) and `{ "files": [{ "path": "src/index.js", "content": "..." }], "reset": true }`; subsequent chunks can use `reset: false`.
 - `GET /api/workspace/import` — check whether a selected-folder copy is available; `DELETE /api/workspace/import` clears it.
 - `GET /api/workspace/export` — export the selected working copy as text files; requires `X-Orbit-Folder`.
-- `POST /api/chat` — SSE response with `start`, `token`, `tool_start`, `tool_end`, `done`, and `error` events. Send `{ "mode": "agent", "enabledTools": ["files", "terminal"], "messages": [{ "role": "user", "content": "List files" }] }`. The optional `X-Orbit-Folder` header (or `folderId` body field) scopes workspace tools to the selected copy.
+- `POST /api/chat` — SSE response with `start`, `plan`, `step`, `token`, `tool_start`, `tool_end`, `approval_request`, `approval_result`, `paused`, `done`, and `error` events. Send `{ "mode": "agent", "enabledTools": ["files", "terminal"], "messages": [{ "role": "user", "content": "List files" }] }`. The optional `X-Orbit-Folder` header (or `folderId` body field) scopes workspace tools to the selected copy. A paused request closes without `done`; to resume, send the same messages and scope plus `{ "approval": { "id": "…", "token": "…", "decision": "approve" } }` (or `deny`) with the same browser cookie.

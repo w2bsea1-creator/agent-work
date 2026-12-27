@@ -136,11 +136,22 @@ export default function App() {
           .map((chat) => ({
             ...chat,
             messages: chat.messages.map((message) =>
-              message.status === "streaming"
+              message.status === "streaming" ||
+              (message.status === "paused" && message.folderId)
                 ? {
                     ...message,
                     status: "stopped",
                     content: message.content || "Stopped.",
+                    plan: (message.plan || []).map((step) =>
+                      ["running", "waiting", "pending"].includes(step.status)
+                        ? { ...step, status: "skipped", detail: "Stopped." }
+                        : step,
+                    ),
+                    approvals: (message.approvals || []).map((approval) =>
+                      approval.decision
+                        ? approval
+                        : { ...approval, token: null, decision: "stopped" },
+                    ),
                   }
                 : message,
             ),
@@ -196,6 +207,9 @@ export default function App() {
   const active = conversations.find((chat) => chat.id === activeId);
   const messages = active?.messages || [];
   const activity = messages.flatMap((message) => message.tools || []);
+  const pendingApproval = messages
+    .findLast((message) => message.status === "paused")
+    ?.approvals?.find((approval) => !approval.decision && approval.token);
 
   const notify = useCallback((message) => {
     setToast(message);
@@ -401,13 +415,20 @@ export default function App() {
   }
 
   function importFolderPicker() {
-    if (streaming || uploading || folderSyncing) return;
+    if (streaming || pendingApproval || uploading || folderSyncing) return;
     setPlusOpen(false);
     folderInputRef.current?.click();
   }
 
   async function openFolder() {
-    if (streaming || uploading || folderBusy || folderSyncing) return;
+    if (
+      streaming ||
+      pendingApproval ||
+      uploading ||
+      folderBusy ||
+      folderSyncing
+    )
+      return;
     setPlusOpen(false);
     if (typeof window.showDirectoryPicker !== "function") {
       notify("This browser imports a copy. Download changes to save them.");
@@ -447,7 +468,7 @@ export default function App() {
   }
 
   function closeFolder() {
-    if (streaming || folderBusy || folderSyncing) return;
+    if (streaming || pendingApproval || folderBusy || folderSyncing) return;
     const current = folderRef.current;
     if (!current) return;
     clearFolderCopy(current.id);
@@ -640,7 +661,7 @@ export default function App() {
       old.map((chat) => ({
         ...chat,
         messages: chat.messages.map((message) =>
-          message.status === "streaming"
+          ["streaming", "paused"].includes(message.status)
             ? {
                 ...message,
                 status: "stopped",
@@ -649,6 +670,16 @@ export default function App() {
                   tool.result || tool.error
                     ? tool
                     : { ...tool, error: "Stopped." },
+                ),
+                plan: (message.plan || []).map((step) =>
+                  ["running", "waiting", "pending"].includes(step.status)
+                    ? { ...step, status: "skipped", detail: "Stopped." }
+                    : step,
+                ),
+                approvals: (message.approvals || []).map((approval) =>
+                  approval.decision
+                    ? approval
+                    : { ...approval, token: null, decision: "stopped" },
                 ),
               }
             : message,
@@ -680,7 +711,7 @@ export default function App() {
   }
 
   function changeMode(value) {
-    if (streaming) {
+    if (streaming || pendingApproval) {
       notify("Stop the current task before changing modes.");
       return;
     }
@@ -717,6 +748,13 @@ export default function App() {
     const value =
       text.trim() || (attachments.length ? "Read the attached file(s)." : "");
     if (!value || streaming || uploading || folderBusy) return;
+    if (pendingApproval) {
+      notify(
+        "Approve or skip the current action before starting another task.",
+      );
+      return;
+    }
+    if (configRequest.current) await configRequest.current.catch(() => {});
     const current = active;
     const selectedFolder = folderRef.current;
     if (!selectedFolder && isFolderTextRequest(value)) setPanel("files");
@@ -744,6 +782,9 @@ export default function App() {
       role: "assistant",
       content: "",
       tools: [],
+      plan: [],
+      approvals: [],
+      folderId: selectedFolder?.id || null,
       mode: requestedMode,
       status: "streaming",
     };
@@ -787,8 +828,75 @@ export default function App() {
         )
         .map(({ role, content }) => ({ role, content })),
     };
+    await streamResponse(
+      chatId,
+      assistantMessage,
+      body,
+      selectedFolder,
+      requestedMode,
+      controller,
+    );
+  }
+
+  async function streamResponse(
+    chatId,
+    assistantMessage,
+    body,
+    selectedFolder,
+    requestedMode,
+    controller,
+  ) {
+    const assistantId = assistantMessage.id;
     let finished = false;
     const onEvent = (type, data) => {
+      if (type === "plan")
+        updateMessage(chatId, assistantId, (message) => ({
+          ...message,
+          plan: data.steps || [],
+        }));
+      if (type === "step")
+        updateMessage(chatId, assistantId, (message) => ({
+          ...message,
+          plan: (message.plan || []).map((step) =>
+            step.id === data.id
+              ? {
+                  ...step,
+                  status: data.status,
+                  ...(data.detail
+                    ? { detail: data.detail }
+                    : { detail: undefined }),
+                }
+              : step,
+          ),
+        }));
+      if (type === "approval_request") {
+        updateMessage(chatId, assistantId, (message) => ({
+          ...message,
+          status: "paused",
+          approvals: [
+            ...(message.approvals || []).filter(
+              (approval) => approval.id !== data.id,
+            ),
+            data,
+          ],
+        }));
+        finished = true;
+      }
+      if (type === "approval_result")
+        updateMessage(chatId, assistantId, (message) => ({
+          ...message,
+          approvals: (message.approvals || []).map((approval) =>
+            approval.id === data.id
+              ? {
+                  ...approval,
+                  decision: data.decision,
+                  token: null,
+                  submitting: false,
+                }
+              : approval,
+          ),
+        }));
+      if (type === "paused") finished = true;
       if (type === "token" && data.text)
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
@@ -837,6 +945,16 @@ export default function App() {
           content: message.content
             ? `${message.content}\n\n${data.message}`
             : data.message,
+          approvals: (message.approvals || []).map((approval) =>
+            !approval.decision && body.approval?.id === approval.id
+              ? {
+                  ...approval,
+                  token: null,
+                  decision: "stopped",
+                  submitting: false,
+                }
+              : approval,
+          ),
         }));
         finished = true;
       }
@@ -876,7 +994,19 @@ export default function App() {
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
           status: "error",
-          content: error.message,
+          content: message.content
+            ? `${message.content}\n\n${error.message}`
+            : error.message,
+          approvals: (message.approvals || []).map((approval) =>
+            !approval.decision && body.approval?.id === approval.id
+              ? {
+                  ...approval,
+                  token: null,
+                  decision: "stopped",
+                  submitting: false,
+                }
+              : approval,
+          ),
         }));
     } finally {
       if (request.current === controller) {
@@ -885,6 +1015,68 @@ export default function App() {
       }
       if (panel === "files" || requestedMode === "agent") refreshFiles();
     }
+  }
+
+  async function respondApproval(message, approval, decision) {
+    if (
+      streaming ||
+      uploading ||
+      folderBusy ||
+      !approval?.token ||
+      approval.submitting
+    )
+      return;
+    const selectedFolder = folderRef.current;
+    if (message.folderId && selectedFolder?.id !== message.folderId) {
+      notify("Reopen the same folder before responding to this approval.");
+      return;
+    }
+    const chat = conversations.find((item) =>
+      item.messages.some((entry) => entry.id === message.id),
+    );
+    if (!chat) return;
+    const index = chat.messages.findIndex((entry) => entry.id === message.id);
+    const history = chat.messages
+      .slice(0, index)
+      .filter(
+        (entry) =>
+          entry.role === "user" ||
+          (entry.role === "assistant" &&
+            entry.content &&
+            entry.status !== "error"),
+      )
+      .map(({ role, content }) => ({ role, content }));
+    if (!history.length || history.at(-1).role !== "user") {
+      notify("Could not resume this task. Start it again.");
+      return;
+    }
+    if (configRequest.current) await configRequest.current.catch(() => {});
+    const controller = new AbortController();
+    request.current = controller;
+    setStreaming(true);
+    setScrollAway(false);
+    updateMessage(chat.id, message.id, (entry) => ({
+      ...entry,
+      status: "streaming",
+      approvals: (entry.approvals || []).map((item) =>
+        item.id === approval.id ? { ...item, submitting: decision } : item,
+      ),
+    }));
+    const body = {
+      mode: message.mode || "agent",
+      enabledTools: enabled,
+      messages: history,
+      approval: { id: approval.id, token: approval.token, decision },
+      ...(selectedFolder ? { folderId: selectedFolder.id } : {}),
+    };
+    await streamResponse(
+      chat.id,
+      message,
+      body,
+      selectedFolder,
+      message.mode || "agent",
+      controller,
+    );
   }
 
   function retry() {
@@ -1071,7 +1263,13 @@ export default function App() {
             className="nav-item"
             type="button"
             onClick={openFolder}
-            disabled={streaming || uploading || folderBusy || folderSyncing}
+            disabled={
+              streaming ||
+              Boolean(pendingApproval) ||
+              uploading ||
+              folderBusy ||
+              folderSyncing
+            }
           >
             <FolderOpen size={19} />
             <span>{folderBusy ? "Opening folder…" : "Open folder"}</span>
@@ -1294,7 +1492,7 @@ export default function App() {
                                 title === "Make a plan" ? mode : "agent",
                               )
                             }
-                            disabled={streaming}
+                            disabled={streaming || Boolean(pendingApproval)}
                           >
                             <span className={`suggestion-icon ${tone}`}>
                               <Icon size={20} />
@@ -1321,6 +1519,8 @@ export default function App() {
                       message={message}
                       onCopy={notify}
                       onRetry={retry}
+                      onApproval={respondApproval}
+                      approvalDisabled={streaming || uploading || folderBusy}
                     />
                   ))}
                 </div>
@@ -1374,7 +1574,12 @@ export default function App() {
                         type="button"
                         aria-label="Disconnect folder"
                         onClick={closeFolder}
-                        disabled={streaming || folderBusy || folderSyncing}
+                        disabled={
+                          streaming ||
+                          Boolean(pendingApproval) ||
+                          folderBusy ||
+                          folderSyncing
+                        }
                       >
                         <X size={13} />
                       </button>
@@ -1455,6 +1660,7 @@ export default function App() {
                               onClick={openFolder}
                               disabled={
                                 streaming ||
+                                Boolean(pendingApproval) ||
                                 uploading ||
                                 folderBusy ||
                                 folderSyncing
@@ -1508,14 +1714,22 @@ export default function App() {
                     </div>
                     <div className="composer-send">
                       <span className="enter-hint">
-                        {streaming ? "Working…" : "Enter to send"}
+                        {pendingApproval
+                          ? "Waiting for approval"
+                          : streaming
+                            ? "Working…"
+                            : "Enter to send"}
                       </span>
-                      {streaming ? (
+                      {streaming || pendingApproval ? (
                         <button
                           type="button"
                           className="send-button stop-button"
-                          aria-label="Stop generating"
-                          title="Stop generating"
+                          aria-label={
+                            pendingApproval ? "Stop task" : "Stop generating"
+                          }
+                          title={
+                            pendingApproval ? "Stop task" : "Stop generating"
+                          }
                           onClick={stop}
                         >
                           <Square size={17} fill="currentColor" />
@@ -1582,7 +1796,9 @@ export default function App() {
                 folder={folder}
                 folderBusy={folderBusy}
                 folderSyncing={folderSyncing}
-                folderLocked={streaming || uploading}
+                folderLocked={
+                  streaming || Boolean(pendingApproval) || uploading
+                }
                 onOpenFolder={openFolder}
                 onImportFolder={importFolderPicker}
                 onCloseFolder={closeFolder}

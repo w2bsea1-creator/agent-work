@@ -1309,6 +1309,234 @@ button {
   gap: 6px;
   margin-bottom: 9px;
 }
+.task-plan,
+.approval-card {
+  margin: 0 0 9px;
+  border: 1px solid #30313b;
+  border-radius: 8px;
+  background: #1b1c22;
+  overflow: hidden;
+}
+.task-plan-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: #e0e1e8;
+  text-align: left;
+  padding: 9px;
+}
+.task-plan-toggle:hover {
+  background: #22232b;
+}
+.task-plan-icon,
+.approval-heading > span {
+  height: 28px;
+  width: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #322940;
+  color: #bd9cff;
+  flex-shrink: 0;
+}
+.task-plan-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.task-plan-copy strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+.task-plan-copy small {
+  font-size: 9px;
+  color: #9295a3;
+}
+.task-plan-toggle > svg,
+.approval-preview > svg {
+  color: #858793;
+  transition: transform 0.2s;
+  flex-shrink: 0;
+}
+.task-plan-toggle > svg.rotated,
+.approval-preview > svg.rotated {
+  transform: rotate(180deg);
+}
+.task-plan-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 9px 7px;
+}
+.task-step {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 29px;
+  color: #a3a6b3;
+}
+.task-step-icon {
+  width: 17px;
+  display: grid;
+  place-items: center;
+  color: #747888;
+}
+.task-step > span:nth-child(2) {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.task-step strong {
+  color: #d9dbe4;
+  font-size: 10px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.task-step small {
+  color: #858997;
+  font-size: 9px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.task-step-status {
+  color: #767b8b;
+  font-size: 8px;
+  white-space: nowrap;
+}
+.task-step-running .task-step-icon,
+.task-step-running .task-step-status {
+  color: var(--orange);
+}
+.task-step-completed .task-step-icon,
+.task-step-completed .task-step-status {
+  color: #85d3ad;
+}
+.task-step-waiting .task-step-icon,
+.task-step-waiting .task-step-status {
+  color: #ffc071;
+}
+.task-step-failed .task-step-icon,
+.task-step-failed .task-step-status,
+.task-step-blocked .task-step-icon,
+.task-step-blocked .task-step-status {
+  color: #ff9673;
+}
+.task-step-skipped strong {
+  color: #858997;
+}
+.approval-card {
+  border-color: #694b35;
+  background: #251f1e;
+  padding: 10px;
+}
+.approval-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.approval-heading > span {
+  color: #ffc071;
+  background: #50382a;
+}
+.approval-heading > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.approval-heading strong {
+  color: #f2e8e2;
+  font-size: 11px;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.approval-heading small {
+  color: #c1a99c;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 10px;
+}
+.approval-actions > button {
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  padding: 5px 8px;
+  font-size: 10px;
+  font-weight: 600;
+}
+.approval-actions > button:disabled {
+  opacity: 0.6;
+}
+.approval-approve {
+  color: #21150f;
+  background: #ff9a68;
+}
+.approval-approve:not(:disabled):hover {
+  background: #ffb187;
+}
+.approval-deny {
+  color: #e6d8d1;
+  border-color: #6a4f42 !important;
+  background: transparent;
+}
+.approval-deny:not(:disabled):hover {
+  border-color: #ff9a68 !important;
+  color: #ffb187;
+}
+.approval-actions > small {
+  color: #c1a99c;
+  font-size: 9px;
+}
+.approval-preview {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  margin: 9px 0 0 36px;
+  background: none;
+  border: 0;
+  color: #ffc071;
+  font-size: 9px;
+}
+.approval-preview:hover {
+  color: #ffe0b3;
+}
+.approval-target {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0 0;
+  padding: 7px;
+  border: 1px solid #4a3a34;
+  border-radius: 5px;
+  background: #1b191a;
+  color: #e6d8d1;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.approval-resolved {
+  border-color: #34353e;
+  background: #1b1c22;
+}
+.approval-resolved .approval-heading > span {
+  color: #85d3ad;
+  background: #243b32;
+}
+.approval-decision {
+  margin: 8px 0 0 36px;
+  color: #85d3ad;
+  font-size: 10px;
+}
 .message-actions {
   display: flex;
   gap: 4px;

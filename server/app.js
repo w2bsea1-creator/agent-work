@@ -34,19 +34,19 @@ export function createApp(config = getConfig()) {
 
   app.use("/api", async (request, response, next) => {
     response.set("Cache-Control", "no-store");
-    let base = config;
+    const session = sessionFrom(request) || randomUUID();
+    if (!sessionFrom(request))
+      response.cookie("orbit_session", session, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: config.serverless,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        path: "/",
+      });
+    let base = { ...config, approvalKey: session };
     if (config.serverless) {
-      const session = sessionFrom(request) || randomUUID();
-      if (!sessionFrom(request))
-        response.cookie("orbit_session", session, {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: true,
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-          path: "/",
-        });
       base = {
-        ...config,
+        ...base,
         workspace: path.join(config.workspace, session),
         workspaceLabel: path.basename(config.workspace) || "workspace",
       };
@@ -71,12 +71,10 @@ export function createApp(config = getConfig()) {
             await fs.access(request.orbitConfig.workspace);
           } catch (error) {
             if (error.code !== "ENOENT") throw error;
-            response
-              .status(404)
-              .json({
-                error:
-                  "This folder copy is no longer available. Reopen the folder to continue.",
-              });
+            response.status(404).json({
+              error:
+                "This folder copy is no longer available. Reopen the folder to continue.",
+            });
             return;
           }
         }
@@ -218,7 +216,9 @@ export function createApp(config = getConfig()) {
     response.flushHeaders();
     const controller = new AbortController();
     let finished = false;
+    let paused = false;
     const emit = (type, data = {}) => {
+      if (type === "paused") paused = true;
       if (!finished && !response.destroyed)
         response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
     };
@@ -239,7 +239,7 @@ export function createApp(config = getConfig()) {
         signal: controller.signal,
         emit,
       });
-      if (!controller.signal.aborted) emit("done");
+      if (!controller.signal.aborted && !paused) emit("done");
     } catch (error) {
       if (!controller.signal.aborted)
         emit("error", { message: error.message || "Something went wrong." });

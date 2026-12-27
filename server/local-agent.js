@@ -1,6 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { executeTool, workspaceChanges } from "./tools.js";
 import { isFolderTextRequest } from "../shared/folder-intent.js";
+import {
+  conversational,
+  PlanTracker,
+  planTasks,
+  splitTasks,
+} from "./planner.js";
+import {
+  approvalFor,
+  approvalMatches,
+  ApprovalDenied,
+  ApprovalRequired,
+  issueContinuation,
+} from "./approvals.js";
 
 const website = `<!doctype html>
 <html lang="en">
@@ -24,48 +37,12 @@ const help = `### What I can do
 - **Terminal** — run safe commands and project checks.
 - **GitHub** — look up public repositories, issues, and pull requests.
 - **Web search** — search the web when Tavily is configured.
-- **Planning** — turn an idea into a practical checklist.
+- **Planning** — break work into steps and show progress as it happens.
+- **Approvals** — ask before overwriting an existing file or running an unrestricted command.
 
 The local agent runs real tools without a model. Connect an AI model in Settings for open-ended conversations and more complex reasoning.`;
 
-const generic = `I can carry out workspace tasks, run safe commands, and look up GitHub repositories. Try “list files”, “read README.md”, “create a file called notes.txt”, or “build a website”. For open-ended AI conversation, connect a model in Settings.`;
-
-function splitTasks(prompt) {
-  const parts = [];
-  let current = "";
-  let quote = "";
-  for (let index = 0; index < prompt.length; index += 1) {
-    const character = prompt[index];
-    if (quote) {
-      current += character;
-      if (character === quote && prompt[index - 1] !== "\\") quote = "";
-      continue;
-    }
-    if (["'", '"', "`"].includes(character)) {
-      quote = character;
-      current += character;
-      continue;
-    }
-    if (character === ";") {
-      if (current.trim()) parts.push(current.trim());
-      current = "";
-      continue;
-    }
-    const rest = prompt.slice(index);
-    const separator = rest.match(
-      /^(?:\band\s+then\b|\bthen\b|\bafter that\b|\band\s+(?=(?:list|show|read|open|write|create|build|run|execute|search|look up|summarize)\b))/i,
-    );
-    if (separator && (index === 0 || /\s/.test(prompt[index - 1]))) {
-      if (current.trim()) parts.push(current.trim());
-      current = "";
-      index += separator[0].length - 1;
-      continue;
-    }
-    current += character;
-  }
-  if (current.trim()) parts.push(current.trim());
-  return parts;
-}
+const generic = `I can plan workspace tasks, show progress, run real tools, and ask before risky changes. Try “list files”, “read README.md”, “create a file called notes.txt”, or “build a website”. For open-ended AI conversation, connect a model in Settings.`;
 
 function attachmentPath(prompt) {
   const match = prompt.match(/Attached files?:\s*`([^`]+)`/i);
@@ -219,6 +196,9 @@ export async function runLocalAgent({
   config,
   signal,
   emit,
+  continuation,
+  approval,
+  context,
 }) {
   const latest = [...messages]
     .reverse()
@@ -228,7 +208,44 @@ export async function runLocalAgent({
   const mainPrompt = prompt.replace(/\n\nAttached files?:.*$/is, "").trim();
   const text = (value) => emit("token", { text: value });
   const available = (group) => enabled.includes(group);
+  let index = 0;
+  let tracker;
+  let decisionUsed = false;
   const call = async (name, args) => {
+    let action;
+    try {
+      action = await approvalFor(name, args, config);
+    } catch (error) {
+      const id = `local-${randomUUID()}`;
+      emit("tool_start", { id, name, args });
+      emit("tool_end", { id, name, args, error: error.message });
+      throw error;
+    }
+    if (action) {
+      if (
+        continuation?.kind === "local" &&
+        continuation.index === index &&
+        !decisionUsed &&
+        approvalMatches(action, continuation.action)
+      ) {
+        decisionUsed = true;
+        emit("approval_result", {
+          id: continuation.action.id,
+          decision: approval.decision,
+        });
+        if (approval.decision === "deny") throw new ApprovalDenied(action);
+      } else if (
+        continuation?.kind === "local" &&
+        continuation.index === index &&
+        !decisionUsed &&
+        continuation.action?.fingerprint === action.fingerprint &&
+        continuation.action?.existingHash !== action.existingHash
+      ) {
+        throw new ApprovalRequired(action, true);
+      } else {
+        throw new ApprovalRequired(action);
+      }
+    }
     const id = `local-${randomUUID()}`;
     emit("tool_start", { id, name, args });
     try {
@@ -281,9 +298,25 @@ export async function runLocalAgent({
     return text(generic);
   }
 
-  let completed = 0;
-  for (const task of tasks) {
+  tracker = new PlanTracker(
+    emit,
+    continuation?.kind === "local"
+      ? continuation.plan
+      : conversational(mainPrompt)
+        ? []
+        : planTasks(tasks),
+  );
+  let completed =
+    continuation?.kind === "local" ? continuation.completed || 0 : 0;
+  for (
+    index = continuation?.kind === "local" ? continuation.index : 0;
+    index < tasks.length;
+    index += 1
+  ) {
+    const task = tasks[index];
     if (completed > 0) text("\n\n");
+    tracker.start(index);
+    const before = completed;
     try {
       if (signal?.aborted) throw new Error("Request cancelled.");
       const path =
@@ -303,6 +336,7 @@ export async function runLocalAgent({
           text(
             "No folder is selected in this tab. Click **Open folder** in the sidebar or **Import a copy** in Files, choose your folder, then ask me to show its text.",
           );
+          tracker.block(index, "Select a folder to continue.");
           completed += 1;
           continue;
         }
@@ -360,6 +394,62 @@ export async function runLocalAgent({
             ? "\n\nAsk me to read a specific file for its full text."
             : "";
         text(`### Folder text\n\n${shown.join("\n\n")}${note}`);
+        completed += 1;
+        continue;
+      }
+      const project =
+        /\b(inspect|review|analyze|understand|summarize|summary|overview)\b/i.test(
+          task,
+        ) &&
+        /\b(project|codebase|repository|repo|workspace|folder)\b/i.test(task) &&
+        !/\bgithub\b|github\.com/i.test(task);
+      if (project) {
+        if (!available("files")) {
+          text(
+            "The Files tool is disabled. Enable it in Agent Tools to inspect the project.",
+          );
+          continue;
+        }
+        if (!config.folderId && /\bfolder\b/i.test(task) && !folderPath(task)) {
+          text(
+            "No folder is selected in this tab. Click **Open folder** in the sidebar or **Import a copy** in Files, then ask me to inspect it.",
+          );
+          tracker.block(index, "Select a folder to continue.");
+          completed += 1;
+          continue;
+        }
+        const listing = await call("list_files", {
+          path: folderPath(task) || ".",
+          depth: config.folderId ? 5 : 2,
+        });
+        const files = listing.entries.filter((entry) => entry.type === "file");
+        const prioritized = [...files].sort((left, right) => {
+          const rank = (item) =>
+            /(?:^|\/)readme\.[^/]+$/i.test(item.path)
+              ? 0
+              : /(?:^|\/)package\.json$/i.test(item.path)
+                ? 1
+                : 2;
+          return (
+            rank(left) - rank(right) || left.path.localeCompare(right.path)
+          );
+        });
+        const selected = prioritized.slice(0, 5);
+        const summaries = [];
+        for (const entry of selected) {
+          try {
+            const data = await call("read_file", {
+              path: entry.path,
+              max_chars: 4000,
+            });
+            summaries.push(overview(data));
+          } catch {
+            /* Skip files that cannot be read as text. */
+          }
+        }
+        text(
+          `### Project overview\n\n${files.length} file${files.length === 1 ? "" : "s"} found${listing.truncated ? " (listing was limited)" : ""}. ${summaries.length ? `I inspected ${summaries.length} file${summaries.length === 1 ? "" : "s"}.` : "No readable text files were found."}${summaries.length ? `\n\n${summaries.join("\n\n")}` : ""}`,
+        );
         completed += 1;
         continue;
       }
@@ -531,6 +621,8 @@ export async function runLocalAgent({
         text(
           `### Command output\n\n\`\`\`text\n$ ${result.command}\n${result.stdout || result.stderr || "(no output)"}\n\`\`\`\nExit code: **${result.exit_code}**`,
         );
+        if (result.exit_code !== 0)
+          tracker.fail(index, `Command exited with code ${result.exit_code}.`);
         completed += 1;
         continue;
       }
@@ -605,8 +697,47 @@ export async function runLocalAgent({
       }
       text(generic);
     } catch (error) {
+      if (error instanceof ApprovalRequired) {
+        if (error.changed)
+          error.action.description =
+            "The file changed after approval was requested. Review it again before replacing it.";
+        tracker.wait(index, "Waiting for your approval.");
+        const token = issueContinuation(
+          {
+            kind: "local",
+            index,
+            plan: tracker.snapshot(),
+            completed,
+            action: error.action,
+            context,
+          },
+          config,
+        );
+        emit("approval_request", { ...error.action, token });
+        emit("paused", { id: error.action.id });
+        return;
+      }
+      if (error instanceof ApprovalDenied) {
+        tracker.skip(index, "Skipped by you.");
+        tracker.skipRemaining(
+          index + 1,
+          "The task stopped after an action was skipped.",
+        );
+        text(error.message);
+        return;
+      }
+      tracker.fail(index, error.message);
+      tracker.skipRemaining(
+        index + 1,
+        "The task stopped after an earlier step failed.",
+      );
       text(`I couldn’t complete that task: ${error.message}`);
       return;
+    } finally {
+      if (completed > before && tracker.snapshot()[index]?.status === "running")
+        tracker.complete(index);
+      if (tracker.snapshot()[index]?.status === "running")
+        tracker.block(index, "This step could not be completed.");
     }
   }
   if (!tasks.length) text(generic);

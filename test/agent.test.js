@@ -100,15 +100,17 @@ test("local agent emits real tool events and saves a file", async (t) => {
   });
   assert.deepEqual(
     log.items.map((event) => event.type),
-    ["tool_start", "tool_end", "token"],
+    ["plan", "step", "tool_start", "tool_end", "token", "step"],
   );
-  assert.equal(log.items[0].data.name, "write_file");
-  assert.equal(log.items[1].data.result.path, "notes.txt");
+  assert.equal(log.items[0].data.steps[0].title, "Create the requested file");
+  assert.equal(log.items[2].data.name, "write_file");
+  assert.equal(log.items[3].data.result.path, "notes.txt");
   assert.equal(
     await fs.readFile(path.join(root, "notes.txt"), "utf8"),
     "Hello Orbit",
   );
-  assert.match(log.items[2].data.text, /Created/);
+  assert.match(log.items[4].data.text, /Created/);
+  assert.equal(log.items[5].data.status, "completed");
 });
 
 test("chat mode does not call local agent tools", async (t) => {
@@ -176,7 +178,11 @@ test("local agent returns an English plan without creating an unrequested file",
     log.items.some((event) => event.type.startsWith("tool_")),
     false,
   );
-  assert.match(log.items[0].data.text, /A simple project plan/);
+  assert.match(
+    log.items.find((event) => event.type === "token").data.text,
+    /A simple project plan/,
+  );
+  assert.equal(log.items.at(-1).data.status, "completed");
   await assert.rejects(fs.access(path.join(root, "plan.md")), /ENOENT/);
 });
 
@@ -190,8 +196,14 @@ test("local agent summarizes files and respects disabled tools", async (t) => {
     config: getConfig({ AGENT_WORKSPACE: root }),
     emit: log.emit,
   });
-  assert.equal(log.items[0].data.name, "read_file");
-  assert.match(log.items.at(-1).data.text, /File overview: README.md/);
+  assert.equal(
+    log.items.find((event) => event.type === "tool_start").data.name,
+    "read_file",
+  );
+  assert.match(
+    log.items.find((event) => event.type === "token").data.text,
+    /File overview: README.md/,
+  );
   const disabled = events();
   await runAgent({
     messages: [{ role: "user", content: "List files" }],
@@ -204,7 +216,11 @@ test("local agent summarizes files and respects disabled tools", async (t) => {
     disabled.items.some((event) => event.type.startsWith("tool_")),
     false,
   );
-  assert.match(disabled.items[0].data.text, /disabled/);
+  assert.match(
+    disabled.items.find((event) => event.type === "token").data.text,
+    /disabled/,
+  );
+  assert.equal(disabled.items.at(-1).data.status, "blocked");
 });
 
 test("local agent reads selected folder text from Roman Urdu requests and answers in English", async (t) => {
@@ -266,11 +282,13 @@ test("local agent clearly asks for a folder when none is selected", async (t) =>
     log.items.some((event) => event.type.startsWith("tool_")),
     false,
   );
-  assert.match(log.items[0].data.text, /No folder is selected in this tab/);
-  assert.match(log.items[0].data.text, /Open folder/);
-  assert.doesNotMatch(
-    log.items[0].data.text,
-    /I can carry out workspace tasks/,
+  const output = log.items.find((event) => event.type === "token").data.text;
+  assert.match(output, /No folder is selected in this tab/);
+  assert.match(output, /Open folder/);
+  assert.doesNotMatch(output, /I can carry out workspace tasks/);
+  assert.equal(
+    log.items.findLast((event) => event.type === "step").data.status,
+    "blocked",
   );
 });
 
@@ -299,7 +317,10 @@ test("folder text previews are bounded and explicit list requests still list onl
   );
   assert.equal(read.data.result.content.length, 18_000);
   assert.equal(read.data.result.truncated, true);
-  assert.match(preview.items.at(-1).data.text, /Text was shortened/);
+  assert.match(
+    preview.items.find((event) => event.type === "token").data.text,
+    /Text was shortened/,
+  );
   const listing = events();
   await runAgent({
     messages: [{ role: "user", content: "List files in the folder" }],
@@ -392,7 +413,11 @@ test("live agent loop calls a model and executes a requested tool", async (t) =>
   assert.equal(calls, 2);
   assert.deepEqual(
     log.items.map((event) => event.type),
-    ["tool_start", "tool_end", "token"],
+    ["plan", "step", "tool_start", "tool_end", "token", "step"],
   );
-  assert.equal(log.items.at(-1).data.text, "I listed your workspace.");
+  assert.equal(
+    log.items.find((event) => event.type === "token").data.text,
+    "I listed your workspace.",
+  );
+  assert.equal(log.items.at(-1).data.status, "completed");
 });

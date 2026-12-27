@@ -8,7 +8,7 @@
     "start": "node server/index.js --production",
     "build": "vite build",
     "test": "node --test",
-    "check": "node --check server/index.js && node --check server/app.js && node --check server/agent.js && node --check server/tools.js && node --check server/workspace.js && node --check server/local-agent.js && node --check server/folders.js && node --check shared/folder-intent.js && node --check server/http.js && node --check api/index.js && node --check 'api/[...path].js'"
+    "check": "node --check server/index.js && node --check server/app.js && node --check server/agent.js && node --check server/tools.js && node --check server/workspace.js && node --check server/local-agent.js && node --check server/folders.js && node --check server/planner.js && node --check server/approvals.js && node --check shared/folder-intent.js && node --check server/http.js && node --check api/index.js && node --check 'api/[...path].js'"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",
