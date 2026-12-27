@@ -342,6 +342,8 @@ test("folder ZIP contains valid stored entries and UTF-8 names", async () => {
   const view = new DataView(bytes.buffer);
   assert.equal(view.getUint32(0, true), 0x04034b50);
   assert.equal(view.getUint32(14, true), 0x3610a686);
+  const centralOffset = view.getUint32(bytes.length - 6, true);
+  assert.equal(view.getUint32(centralOffset + 16, true), 0x3610a686);
   assert.equal(view.getUint16(26, true), 9);
   assert.equal(
     new TextDecoder().decode(bytes.slice(30 + 9, 30 + 9 + 5)),

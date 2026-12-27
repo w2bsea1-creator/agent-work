@@ -436,7 +436,7 @@ export function zipFiles(files) {
     centralView.setUint16(8, 0x0800, true);
     centralView.setUint16(10, 0, true);
     centralView.setUint16(14, 0x21, true);
-    centralView.setUint16(16, checksum, true);
+    centralView.setUint32(16, checksum, true);
     centralView.setUint32(20, content.length, true);
     centralView.setUint32(24, content.length, true);
     centralView.setUint16(28, name.length, true);
