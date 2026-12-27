@@ -1,3 +1,40 @@
+const missingServices = {
+  "/api/config":
+    "Orbit’s API could not be found (404). Open the published app or restart the local server.",
+  "/api/chat":
+    "The agent service could not be found (404). Refresh Orbit and try again.",
+  "/api/workspace":
+    "The workspace service could not be found (404). Refresh Orbit and try again.",
+  "/api/workspace/file":
+    "The file service could not be found (404). Refresh Orbit and try again.",
+  "/api/workspace/import":
+    "The folder service could not be found (404). Refresh Orbit and try opening the folder again.",
+  "/api/workspace/export":
+    "The folder download service could not be found (404). Refresh Orbit and try again.",
+};
+
+export async function responseError(path, response) {
+  let message = `Request failed (${response.status}).`;
+  try {
+    const data = await response.json();
+    if (typeof data?.error === "string" && data.error) message = data.error;
+  } catch {
+    /* A platform 404 may return HTML rather than JSON. */
+  }
+  if (
+    response.status === 404 &&
+    message === `Request failed (${response.status}).`
+  ) {
+    const endpoint = path.split("?")[0].replace(/\/$/, "");
+    message =
+      missingServices[endpoint] ||
+      "The requested Orbit service could not be found (404). Refresh and try again.";
+  }
+  const error = new Error(message);
+  error.status = response.status;
+  return error;
+}
+
 export async function api(path, options = {}) {
   const { folderId, ...fetchOptions } = options;
   const response = await fetch(path, {
@@ -8,16 +45,7 @@ export async function api(path, options = {}) {
       ...options.headers,
     },
   });
-  if (!response.ok) {
-    let message = `Request failed (${response.status}).`;
-    try {
-      const data = await response.json();
-      if (data.error) message = data.error;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(message);
-  }
+  if (!response.ok) throw await responseError(path, response);
   return response.json();
 }
 
@@ -31,16 +59,7 @@ export async function streamChat(body, { signal, onEvent }) {
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) {
-    let message = `Request failed (${response.status}).`;
-    try {
-      const data = await response.json();
-      if (data.error) message = data.error;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(message);
-  }
+  if (!response.ok) throw await responseError("/api/chat", response);
   if (!response.body)
     throw new Error("This browser does not support streaming responses.");
   const reader = response.body.getReader();

@@ -53,7 +53,7 @@ Try in Agent mode: `List files in my workspace`, `Inspect the project`, `Read RE
 
 ## Publish to Vercel
 
-The repository includes a Vite frontend and Vercel API functions. The project builds with `npm run build` and serves `/api/*` through the included Express handler. On Vercel, each browser gets an isolated temporary workspace under `/tmp`; files can reset when the function instance is recycled. Project scripts (`npm test`, `npm run build`, etc.) and unrestricted shell access are disabled in the public serverless deployment for safety. Use the local app for persistent files and full project checks.
+The repository includes a Vite frontend and a single Vercel API function. The project builds with `npm run build`; `vercel.json` explicitly rewrites `/api` and all nested paths to `api/index.js`, so chat, attachments, and folder operations share the same Express handler. On Vercel, each browser gets an isolated temporary workspace under `/tmp`; files can reset when the function instance is recycled. Project scripts (`npm test`, `npm run build`, etc.) and unrestricted shell access are disabled in the public serverless deployment for safety. Use the local app for persistent files and full project checks.
 
 ## Workspace and safety
 
