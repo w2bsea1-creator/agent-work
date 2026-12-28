@@ -2,13 +2,26 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomInt, randomUUID } from "node:crypto";
 import { httpFetch } from "./http.js";
-import { imageDimensions, imageModelPrompt } from "../shared/image-intent.js";
-import { rasterize, renderOffline } from "./image-art.js";
+import {
+  imageDimensions,
+  imageFormat,
+  imageModelPrompt,
+  imageNegativePrompt,
+  imageStyle,
+  imageStylePrompt,
+} from "../shared/image-intent.js";
+import {
+  gifDimensions,
+  rasterize,
+  renderOffline,
+  renderOfflineAnimation,
+} from "./image-art.js";
 import { safePath } from "./workspace.js";
 import sharp from "sharp";
 
 const classicEndpoint = "https://image.pollinations.ai/prompt/";
-const negative = "blurry, low quality, distorted, watermark, text artifacts";
+const pollinationsStillModel = "black-forest-labs/flux.2-klein-4b";
+const pollinationsAnimationModel = "hotshotco/hotshot-xl";
 const MAX_IMAGE_BYTES = 24 * 1024 * 1024;
 
 function url(base, endpoint) {
@@ -35,7 +48,19 @@ function dimension(prompt, dimensions) {
 }
 
 function providerError(provider, status) {
-  return new Error(`${provider} image service returned HTTP ${status}.`);
+  const reason =
+    provider === "Pollinations" && status === 401
+      ? " The secret API key is missing or invalid."
+      : provider === "Pollinations" && status === 403
+        ? " The API key does not have permission for this model."
+        : provider === "Pollinations" && status === 402
+          ? " The account or key balance cannot cover this request."
+          : provider === "Pollinations" && status === 429
+            ? " The provider rate limit was reached."
+            : "";
+  return new Error(
+    `${provider} image service returned HTTP ${status}.${reason}`,
+  );
 }
 
 async function jsonResponse(response, provider) {
@@ -85,34 +110,93 @@ function base64Image(value) {
   return bytes;
 }
 
-async function pollinations(prompt, dimensions, config, signal, fetcher) {
-  const width = Math.min(768, dimensions.width),
-    height = Math.min(768, dimensions.height);
-  const endpoint = new URL(`${classicEndpoint}${encodeURIComponent(prompt)}`);
-  endpoint.searchParams.set("width", String(width));
-  endpoint.searchParams.set("height", String(height));
-  endpoint.searchParams.set("seed", String(randomInt(1, 2_147_483_647)));
+function pollinationsDimensions(dimensions, model) {
+  if (model === pollinationsAnimationModel) return { width: 512, height: 512 };
+  const klein =
+    /^(?:black-forest-labs\/flux\.2-klein-4b|flux-klein|klein|tongyi-mai\/z-image-turbo|z-image|z-image-turbo|zimage)$/i.test(
+      model,
+    );
+  const microsoft = /^microsoft\/mai-image-/i.test(model);
+  if (klein || microsoft) {
+    const minimum = microsoft ? 768 : 256;
+    const fitScale = Math.sqrt(
+      2_359_296 / (dimensions.width * dimensions.height),
+    );
+    const maximumScale = Math.min(1, fitScale);
+    const minimumScale =
+      minimum / Math.min(dimensions.width, dimensions.height);
+    const scale =
+      minimumScale <= fitScale
+        ? Math.max(maximumScale, minimumScale)
+        : maximumScale;
+    const side = (value) =>
+      Math.max(
+        minimum,
+        microsoft
+          ? Math.round((value * scale) / 16) * 16
+          : Math.round(value * scale),
+      );
+    return { width: side(dimensions.width), height: side(dimensions.height) };
+  }
+  return dimensions;
+}
+
+async function pollinations(
+  prompt,
+  dimensions,
+  config,
+  signal,
+  fetcher,
+  format,
+) {
+  if (format === "gif" && !config.imageApiKey)
+    throw new Error(
+      "Animated AI requires a configured Pollinations secret key.",
+    );
+  const model =
+    format === "gif"
+      ? config.imageAnimationModel || pollinationsAnimationModel
+      : config.imageModel || pollinationsStillModel;
   if (config.imageApiKey) {
-    const authenticated = new URL(
+    const endpoint = new URL(
       `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}`,
     );
-    authenticated.searchParams.set("width", String(dimensions.width));
-    authenticated.searchParams.set("height", String(dimensions.height));
-    if (config.imageModel)
-      authenticated.searchParams.set("model", config.imageModel);
-    authenticated.searchParams.set("seed", String(randomInt(1, 2_147_483_647)));
-    const response = await fetcher(authenticated, {
+    const size = pollinationsDimensions(dimensions, model);
+    endpoint.searchParams.set("width", String(size.width));
+    endpoint.searchParams.set("height", String(size.height));
+    endpoint.searchParams.set("model", model);
+    endpoint.searchParams.set("seed", String(randomInt(1, 2_147_483_647)));
+    if (format === "gif" && model !== pollinationsAnimationModel) {
+      endpoint.searchParams.set("output_format", "gif");
+      endpoint.searchParams.set("frame_count", "8");
+      endpoint.searchParams.set("frame_duration_ms", "120");
+    }
+    const response = await fetcher(endpoint, {
       headers: headers(config),
       redirect: "error",
       signal,
     });
     return imageResponse(response, "Pollinations");
   }
+  const scale = Math.min(
+    1,
+    768 / Math.max(dimensions.width, dimensions.height),
+  );
+  const endpoint = new URL(`${classicEndpoint}${encodeURIComponent(prompt)}`);
+  endpoint.searchParams.set(
+    "width",
+    String(Math.max(64, Math.round(dimensions.width * scale))),
+  );
+  endpoint.searchParams.set(
+    "height",
+    String(Math.max(64, Math.round(dimensions.height * scale))),
+  );
+  endpoint.searchParams.set("seed", String(randomInt(1, 2_147_483_647)));
   const response = await fetcher(endpoint, { redirect: "error", signal });
   return imageResponse(response, "Pollinations");
 }
 
-function workflow(prompt, dimensions, model) {
+function workflow(prompt, dimensions, model, style) {
   return {
     1: { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: model } },
     2: {
@@ -121,7 +205,7 @@ function workflow(prompt, dimensions, model) {
     },
     3: {
       class_type: "CLIPTextEncode",
-      inputs: { text: negative, clip: ["1", 1] },
+      inputs: { text: imageNegativePrompt(style), clip: ["1", 1] },
     },
     4: {
       class_type: "EmptyLatentImage",
@@ -173,7 +257,7 @@ function delay(ms, signal) {
   });
 }
 
-async function comfy(prompt, dimensions, config, signal, fetcher) {
+async function comfy(prompt, dimensions, config, signal, fetcher, style) {
   const base = config.imageBaseURL;
   let model = config.imageModel;
   if (!model) {
@@ -204,7 +288,7 @@ async function comfy(prompt, dimensions, config, signal, fetcher) {
       method: "POST",
       headers: { ...headers(config), "Content-Type": "application/json" },
       body: JSON.stringify({
-        prompt: workflow(prompt, dimensions, model),
+        prompt: workflow(prompt, dimensions, model, style),
         client_id: randomUUID(),
       }),
       redirect: "error",
@@ -254,10 +338,10 @@ async function comfy(prompt, dimensions, config, signal, fetcher) {
   }
 }
 
-async function automatic(prompt, dimensions, config, signal, fetcher) {
+async function automatic(prompt, dimensions, config, signal, fetcher, style) {
   const body = {
     prompt,
-    negative_prompt: negative,
+    negative_prompt: imageNegativePrompt(style),
     width: dimensions.width,
     height: dimensions.height,
     steps: 25,
@@ -337,13 +421,22 @@ export function imageProvider(config) {
   const selected = selectedProvider(config);
   if (selected !== "auto") return selected;
   if (config.imageBaseURL) return "comfyui";
-  if (config.imageApiKey) return "openai";
+  if (config.imageApiKey)
+    return String(config.imageApiKey).startsWith("sk_")
+      ? "pollinations"
+      : "openai";
   return "pollinations";
 }
 
-export function browserHandoff(config, enabled = false) {
+export function browserHandoff(
+  config,
+  enabled = false,
+  prompt = "",
+  format = imageFormat(prompt),
+) {
   return Boolean(
     enabled &&
+      format === "png" &&
       !config.imageBaseURL &&
       !config.imageApiKey &&
       ["auto", "pollinations"].includes(config.imageProvider || "auto"),
@@ -362,16 +455,23 @@ export function browserImageRequest(
       ? { width: args.width, height: args.height }
       : undefined,
   );
+  const style = args.style || imageStyle(args.prompt);
+  const format = args.format || imageFormat(args.prompt);
   return {
     id,
     imageId: randomUUID(),
     prompt: args.prompt,
-    modelPrompt: imageModelPrompt(args.prompt),
+    modelPrompt: imageStylePrompt(imageModelPrompt(args.prompt), style, format),
+    style,
+    format,
     ...dimensions,
     language,
     ...(stepId ? { stepId } : {}),
-    successText: imageSuccess({ kind: "ai" }, language),
-    fallbackText: imageSuccess({ kind: "illustration" }, language),
+    successText: imageSuccess({ kind: "ai", style, format }, language),
+    fallbackText: imageSuccess(
+      { kind: "illustration", style, format },
+      language,
+    ),
   };
 }
 
@@ -399,7 +499,7 @@ export function imageDirectory(config) {
 export async function readGeneratedImage(config, filename) {
   if (
     typeof filename !== "string" ||
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.png$/i.test(
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(?:png|gif)$/i.test(
       filename,
     )
   )
@@ -460,9 +560,31 @@ export async function saveBrowserImage(config, id, bytes) {
   };
 }
 
-export async function generateImage({ prompt, width, height, config, signal }) {
+export async function generateImage({
+  prompt,
+  width,
+  height,
+  style: requestedStyle,
+  format: requestedFormat,
+  config,
+  signal,
+}) {
   if (typeof prompt !== "string" || !prompt.trim())
     throw new Error("Describe the image you want to generate.");
+  if (
+    requestedStyle !== undefined &&
+    !["realistic", "anime", "animation", "illustration"].includes(
+      requestedStyle,
+    )
+  )
+    throw new Error(
+      "Image style must be realistic, anime, animation or illustration.",
+    );
+  if (
+    requestedFormat !== undefined &&
+    !["png", "gif"].includes(requestedFormat)
+  )
+    throw new Error("Image format must be png or gif.");
   if (
     (width !== undefined || height !== undefined) &&
     (!Number.isInteger(width) ||
@@ -481,14 +603,26 @@ export async function generateImage({ prompt, width, height, config, signal }) {
   );
   const provider = imageProvider(config);
   const fetcher = config.imageFetch || httpFetch;
+  const style = requestedStyle || imageStyle(prompt);
+  const format = requestedFormat || imageFormat(prompt);
+  const modelPrompt = imageStylePrompt(imageModelPrompt(prompt), style, format);
+  const explicitSize = Boolean(
+    (width && height) ||
+      /\b\d{2,4}\s*[x×]\s*\d{2,4}\b|\b\d{1,2}\s*:\s*\d{1,2}\b|\b(?:portrait|vertical|landscape|horizontal|wide|widescreen|banner|desktop|header)\b|عمودی|افقی/i.test(
+        prompt,
+      ),
+  );
   let output,
     fallback = false,
     kind = "ai",
-    used = provider;
+    used = provider,
+    fallbackReason = "";
   if (provider === "offline") {
     kind = "illustration";
   } else {
     try {
+      if (format === "gif" && provider !== "pollinations")
+        throw new Error("This image backend does not support animated GIFs.");
       const timeout =
         provider === "pollinations" && !config.imageApiKey
           ? 10_000
@@ -496,23 +630,25 @@ export async function generateImage({ prompt, width, height, config, signal }) {
       const requestSignal = signalFor(signal, timeout);
       if (provider === "comfyui")
         output = await comfy(
-          prompt,
+          modelPrompt,
           dimensions,
           config,
           requestSignal,
           fetcher,
+          style,
         );
       else if (provider === "automatic1111")
         output = await automatic(
-          prompt,
+          modelPrompt,
           dimensions,
           config,
           requestSignal,
           fetcher,
+          style,
         );
       else if (provider === "openai")
         output = await openAI(
-          prompt,
+          modelPrompt,
           dimensions,
           config,
           requestSignal,
@@ -520,28 +656,48 @@ export async function generateImage({ prompt, width, height, config, signal }) {
         );
       else if (provider === "pollinations")
         output = await pollinations(
-          prompt,
+          modelPrompt,
           dimensions,
           config,
           requestSignal,
           fetcher,
+          format,
         );
       else throw new Error("Unknown image provider.");
       checkAbort(signal);
-      output = await rasterize(output);
+      output = await rasterize(output, {
+        format,
+        ...(format === "gif"
+          ? gifDimensions(dimensions)
+          : explicitSize
+            ? dimensions
+            : {}),
+      });
     } catch (error) {
       if (signal?.aborted) throw new Error("Image generation cancelled.");
       if (config.imageFallback === false) throw error;
       fallback = true;
       kind = "illustration";
       used = "offline";
+      if (
+        provider === "pollinations" &&
+        /HTTP (401|402|403|429)|Animated AI requires|did not return an animated GIF/i.test(
+          error.message || "",
+        )
+      )
+        fallbackReason = error.message;
+      else if (/does not support animated GIFs/i.test(error.message || ""))
+        fallbackReason = error.message;
     }
   }
   if (kind === "illustration") {
-    output = await renderOffline(prompt, dimensions);
+    output =
+      format === "gif"
+        ? await renderOfflineAnimation(prompt, dimensions)
+        : await renderOffline(prompt, dimensions);
   }
   const id = randomUUID();
-  const filename = `${id}.png`;
+  const filename = `${id}.${format}`;
   const root = config.imageWorkspace || config.workspace;
   await fs.mkdir(root, { recursive: true });
   const { target } = await safePath(root, `generated-images/${filename}`);
@@ -562,34 +718,61 @@ export async function generateImage({ prompt, width, height, config, signal }) {
     width: actualWidth,
     height: actualHeight,
     provider: used,
+    ...(used === "pollinations" && kind === "ai"
+      ? {
+          model: config.imageApiKey
+            ? format === "gif"
+              ? config.imageAnimationModel || pollinationsAnimationModel
+              : config.imageModel || pollinationsStillModel
+            : "sana",
+        }
+      : {}),
     kind,
+    style,
+    format,
     fallback,
     note: fallback
-      ? "The AI image service was unavailable; an offline illustration was generated instead."
+      ? fallbackReason
+        ? `The AI image service was unavailable. ${fallbackReason} An offline ${format === "gif" ? "animation" : "illustration"} was generated instead.`
+        : `The AI image service was unavailable; an offline ${format === "gif" ? "animation" : "illustration"} was generated instead.`
       : kind === "illustration"
-        ? "Created locally as a procedural illustration; no AI model was used."
-        : "Created with an image model.",
+        ? `Created locally as a procedural ${format === "gif" ? "animation" : "illustration"}; no AI model was used.`
+        : format === "gif"
+          ? "Created as an animated GIF with an AI model."
+          : "Created with an image model.",
   };
 }
 
 export function imageSuccess(result, language = "english") {
   if (language === "urdu")
-    return result.kind === "illustration"
-      ? "تصویر تیار ہے۔ یہ آف لائن تصویری مثال ہے، AI ماڈل سے نہیں بنی۔"
-      : "آپ کی تصویر تیار ہے۔";
+    return result.format === "gif"
+      ? result.kind === "illustration"
+        ? "اینیمیشن تیار ہے۔ یہ آف لائن GIF ہے؛ AI ماڈل سے نہیں بنی۔"
+        : "آپ کی متحرک GIF تیار ہے۔"
+      : result.kind === "illustration"
+        ? "تصویر تیار ہے۔ یہ آف لائن تصویری مثال ہے، AI ماڈل سے نہیں بنی؛ یہ فوٹو ریلسٹک نہیں ہے۔"
+        : "آپ کی تصویر تیار ہے۔";
   if (language === "roman")
-    return result.kind === "illustration"
-      ? "Tasveer tayyar hai. Yeh offline illustration hai, AI model se nahi bani."
-      : "Aapki tasveer tayyar hai.";
-  return result.kind === "illustration"
-    ? "Here’s your offline illustration. No AI model was used for this image."
-    : "Here’s your generated image.";
+    return result.format === "gif"
+      ? result.kind === "illustration"
+        ? "Animation tayyar hai. Yeh offline GIF hai; AI model se nahi bani."
+        : "Aapki animated GIF tayyar hai."
+      : result.kind === "illustration"
+        ? "Tasveer tayyar hai. Yeh offline illustration hai, AI model se nahi bani; yeh photorealistic nahi hai."
+        : "Aapki tasveer tayyar hai.";
+  return result.format === "gif"
+    ? result.kind === "illustration"
+      ? "Here’s your offline animation. No AI model was used for this GIF."
+      : "Here’s your animated GIF."
+    : result.kind === "illustration"
+      ? "Here’s your offline illustration. No AI model was used for this image; it is not photorealistic."
+      : "Here’s your generated image.";
 }
 
 export function imageCapability(language = "english") {
   if (language === "urdu")
-    return "جی ہاں، میں تصویر بنا سکتا ہوں۔ Orbit کی جانب سے امیج کوٹہ یا مواد کا فلٹر نہیں ہے۔ معاون براؤزر میں پہلی بار تقریباً 400 MB ڈاؤن لوڈ کے بعد AI اسی ڈیوائس پر چل سکتا ہے۔ اگر AI دستیاب نہ ہو تو آف لائن تصویری مثال بنتی ہے۔ عوامی خدمات اور ماڈل لائسنس کی اپنی شرائط ہو سکتی ہیں۔";
+    return "جی ہاں، میں تصویر بنا سکتا ہوں۔ عام تصاویر کے لیے حقیقی/فوٹوگرافک انداز پہلے سے منتخب ہے؛ اینیمے یا 3D انداز آپ مانگ سکتے ہیں۔ متحرک GIF بھی بن سکتی ہے۔ Orbit کی جانب سے امیج کوٹہ یا مواد کا فلٹر نہیں ہے۔ معاون براؤزر میں پہلی بار تقریباً 400 MB ڈاؤن لوڈ کے بعد AI اسی ڈیوائس پر چل سکتا ہے۔ اگر AI دستیاب نہ ہو تو آف لائن تصویری مثال بنتی ہے۔ عوامی خدمات اور ماڈل لائسنس کی اپنی شرائط ہو سکتی ہیں۔";
   if (language === "roman")
-    return "Haan, main tasveer bana sakta hoon. Orbit ki taraf se koi image quota ya content filter nahi hai. Supported browser mein pehli baar lagbhag 400 MB download ke baad AI isi device par chal sakta hai. AI available na ho to offline illustration ban jati hai. Public services aur model licenses ki apni shartein ho sakti hain.";
-  return "Yes, I can generate images. Orbit adds no image quota or content filter. Supported browsers can run AI on-device after a one-time download of about 400 MB; otherwise Orbit can try a public service or create an offline illustration. Public providers and model licenses can have their own terms.";
+    return "Haan, main tasveer bana sakta hoon. Normal tasveer ke liye realistic/photographic style default hai; anime ya 3D style bhi keh sakte hain. Animated GIF bhi ban sakti hai. Orbit ki taraf se koi image quota ya content filter nahi hai. Supported browser mein pehli baar lagbhag 400 MB download ke baad AI isi device par chal sakta hai. AI available na ho to offline illustration ban jati hai. Public services aur model licenses ki apni shartein ho sakti hain.";
+  return "Yes, I can generate images. Realistic/photographic style is the default; you can also request anime, 3D animation style, or an animated GIF. Orbit adds no image quota or content filter. Supported browsers can run AI on-device after a one-time download of about 400 MB; otherwise Orbit can try a public service or create an offline illustration. Public providers and model licenses can have their own terms.";
 }

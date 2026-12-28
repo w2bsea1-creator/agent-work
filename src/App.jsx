@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isFolderTextRequest } from "../shared/folder-intent.js";
-import { imageIntent } from "../shared/image-intent.js";
+import { imageFormat, imageIntent } from "../shared/image-intent.js";
 import {
   browserImageAvailable,
   generateBrowserImage,
@@ -934,18 +934,20 @@ export default function App() {
       setPanel("work");
     const controller = new AbortController();
     request.current = controller;
+    const intent = imageIntent([
+      ...history.filter(
+        (message) => message.role === "user" || message.content,
+      ),
+      ...(regenerate ? [] : [userMessage]),
+    ]);
     const mayGenerate =
       enabled.includes("images") &&
       !config.imageBackendConfigured &&
-      (imageIntent([
-        ...history.filter(
-          (message) => message.role === "user" || message.content,
-        ),
-        ...(regenerate ? [] : [userMessage]),
-      ]) ||
-        /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو/i.test(
+      (intent ||
+        /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|animations?|gifs?|animate|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو|اینیمیشن|انیمیشن/i.test(
           value,
-        ));
+        )) &&
+      imageFormat(intent?.prompt || value) === "png";
     const browserImages = mayGenerate ? await browserImageAvailable() : false;
     if (controller.signal.aborted) return;
     const body = {
@@ -1195,6 +1197,8 @@ export default function App() {
             height: request.height,
             provider: "browser",
             kind: "ai",
+            style: request.style || "realistic",
+            format: "png",
             fallback: false,
             note: "Generated on your device with an AI model.",
           };
@@ -1354,9 +1358,10 @@ export default function App() {
     const browserImages =
       enabled.includes("images") &&
       !config.imageBackendConfigured &&
-      /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو/i.test(
+      /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|animations?|gifs?|animate|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو|اینیمیشن|انیمیشن/i.test(
         history.at(-1)?.content || "",
-      )
+      ) &&
+      imageFormat(history.at(-1)?.content || "") === "png"
         ? await browserImageAvailable()
         : false;
     const controller = new AbortController();

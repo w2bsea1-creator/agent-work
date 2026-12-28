@@ -337,11 +337,17 @@ export function ConfigModal({
           configured AI model may receive file contents when requested.
         </p>
         <p className="config-note">
-          Images are available in Chat and Cowork. Orbit adds no image quota or
-          content filter. Supported browsers can generate on-device AI after a
-          one-time model download of about 400 MB; otherwise Orbit can try a
-          public service or show a clearly labeled offline illustration. Public
-          providers and model licenses may have their own terms.
+          Images are available in Chat and Cowork. Realistic photography is the
+          default; ask for anime or 3D animation style for still art, or request
+          an animated GIF for motion. Orbit adds no image quota or content
+          filter. Supported browsers can generate still AI images on-device
+          after a one-time model download of about 400 MB; otherwise Orbit can
+          try a public service or show a clearly labeled offline illustration.
+          AI animation needs a configured Pollinations secret key. For a key
+          obtained separately, set <code>POLLINATIONS_API_KEY</code> in the
+          server environment (Vercel Production) and redeploy; do not put it in
+          the browser. Public providers and model licenses may have their own
+          terms.
         </p>
         {config?.workspacePersistent === false && (
           <p className="config-note">
@@ -604,11 +610,19 @@ function GeneratedImage({ image }) {
       if (objectURL) URL.revokeObjectURL(objectURL);
     };
   }, [image.id, image.url]);
-  const name = image.filename || `orbit-${image.id}.png`;
+  const format =
+    image.format || (image.filename?.endsWith(".gif") ? "gif" : "png");
+  const name = image.filename || `orbit-${image.id}.${format}`;
+  const style = {
+    realistic: "Realistic style",
+    anime: "Anime style",
+    animation: "3D animation style",
+    illustration: "Illustration style",
+  }[image.style];
   return (
     <figure
       className="generated-image"
-      aria-label="Generated image"
+      aria-label={format === "gif" ? "Generated animation" : "Generated image"}
       style={{ maxWidth: image.width < image.height ? 390 : 520 }}
     >
       <div
@@ -620,11 +634,18 @@ function GeneratedImage({ image }) {
             href={source}
             target="_blank"
             rel="noreferrer noopener"
-            aria-label="Open generated image"
+            aria-label={
+              format === "gif"
+                ? "Open generated animation"
+                : "Open generated image"
+            }
           >
             <img
               src={source}
-              alt={image.prompt || "Generated image"}
+              alt={
+                image.prompt ||
+                (format === "gif" ? "Generated animation" : "Generated image")
+              }
               width={image.width}
               height={image.height}
             />
@@ -645,25 +666,51 @@ function GeneratedImage({ image }) {
         <div>
           <strong>
             {image.kind === "illustration"
-              ? "Offline illustration"
-              : "AI image"}
+              ? format === "gif"
+                ? "Offline animation"
+                : "Offline illustration"
+              : format === "gif"
+                ? "AI animation"
+                : "AI image"}
           </strong>
-          <small>
-            {image.width} × {image.height} · PNG
+          <small title={image.note || undefined}>
+            {image.width} × {image.height} · {format.toUpperCase()}
             {image.provider === "browser"
               ? " · On-device AI"
               : image.fallback
                 ? image.note?.startsWith("On-device")
                   ? " · On-device AI unavailable"
-                  : " · AI service unavailable"
+                  : image.note?.includes(
+                        "requires a configured Pollinations secret key",
+                      )
+                    ? " · AI key not configured"
+                    : image.note?.includes("HTTP 401")
+                      ? " · API key needs attention"
+                      : image.note?.includes("HTTP 402")
+                        ? " · Provider balance required"
+                        : image.note?.includes("HTTP 403")
+                          ? " · Model access unavailable"
+                          : image.note?.includes("HTTP 429")
+                            ? " · Provider rate limit"
+                            : " · AI service unavailable"
                 : ""}
+            {image.kind !== "illustration" && style ? ` · ${style}` : ""}
+            {image.kind === "illustration" &&
+            image.style === "realistic" &&
+            format === "png"
+              ? " · Not photorealistic"
+              : ""}
           </small>
         </div>
         <a
           href={source || image.downloadUrl || image.url}
           download={name}
-          aria-label="Download generated image"
-          title="Download image"
+          aria-label={
+            format === "gif"
+              ? "Download generated animation"
+              : "Download generated image"
+          }
+          title={format === "gif" ? "Download animation" : "Download image"}
         >
           <Download size={18} />
           <span>Download</span>

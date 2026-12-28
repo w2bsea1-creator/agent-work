@@ -51,7 +51,7 @@ const help = `### What I can do
 - **Files** — list, read, create, edit, and summarize workspace files.
 - **Terminal** — run safe commands and project checks.
 - **GitHub** — look up public repositories, issues, and pull requests.
-- **Images** — generate and download images directly in Chat or Cowork; supported browsers can run AI on-device, and an offline illustration is available if AI is unavailable.
+- **Images** — generate and download realistic images, optional anime or 3D still art, and moving GIFs directly in Chat or Cowork; supported browsers can run still-image AI on-device, and offline output is clearly labeled if AI is unavailable.
 - **Web search** — search the web when Tavily is configured.
 - **Planning** — break work into steps and show progress as it happens.
 - **Approvals** — ask before overwriting an existing file or running an unrestricted command.
@@ -267,7 +267,8 @@ export async function runLocalAgent({
     }
     const id = `local-${randomUUID()}`;
     const handoff =
-      name === "generate_image" && browserHandoff(config, browserImages);
+      name === "generate_image" &&
+      browserHandoff(config, browserImages, args.prompt, args.format);
     emit("tool_start", { id, name, args });
     if (handoff)
       emit(
@@ -408,7 +409,7 @@ export async function runLocalAgent({
           );
           continue;
         }
-        browserImage = browserHandoff(config, browserImages);
+        browserImage = browserHandoff(config, browserImages, image.prompt);
         const result = await call("generate_image", { prompt: image.prompt });
         if (!browserImage) text(imageSuccess(result, responseLanguage(task)));
         completed += 1;

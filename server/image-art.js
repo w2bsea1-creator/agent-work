@@ -316,7 +316,10 @@ function landscape(subject, random, colors) {
   return "";
 }
 
-export function offlineArtwork(prompt, { width = 768, height = 768 } = {}) {
+export function offlineArtwork(
+  prompt,
+  { width = 768, height = 768, motion = null } = {},
+) {
   const value = String(prompt || "abstract illustration");
   const colors = palette(value);
   const random = rng(hash(value));
@@ -403,13 +406,54 @@ export function offlineArtwork(prompt, { width = 768, height = 768 } = {}) {
     subjectScale === 1
       ? main
       : `<g transform="translate(384 384) scale(${subjectScale}) translate(-384 -384)">${main}</g>`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 768 768" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${colors.background}"/><stop offset=".57" stop-color="${colors.middle}"/><stop offset="1" stop-color="${colors.background}"/></linearGradient><radialGradient id="glow"><stop stop-color="${colors.accent}" stop-opacity=".32"/><stop offset="1" stop-color="${colors.accent}" stop-opacity="0"/></radialGradient><radialGradient id="planet" cx=".29" cy=".22"><stop stop-color="${colors.light}"/><stop offset=".36" stop-color="${colors.accent}"/><stop offset=".78" stop-color="${colors.middle}"/><stop offset="1" stop-color="${colors.background}"/></radialGradient></defs><rect width="768" height="768" fill="url(#bg)"/><circle cx="384" cy="385" r="365" fill="url(#glow)"/>${scene ? stars(random, colors, 95) : ""}${isSun ? `<circle cx="${subject === "sunset" ? 384 : 566}" cy="${subject === "sunset" ? 350 : 245}" r="${subject === "sunset" ? 91 : 61}" fill="${colors.secondary}" opacity=".72"/><circle cx="${subject === "sunset" ? 384 : 566}" cy="${subject === "sunset" ? 350 : 245}" r="${subject === "sunset" ? 108 : 77}" fill="none" stroke="${colors.light}" stroke-width="2" opacity=".36"/>` : ""}<path d="M0 688q164-73 302-21t248 7 218-12v106H0Z" fill="${colors.background}" opacity=".43"/>${backdrop}${scaledMain}${label ? `<text x="384" y="653" text-anchor="middle" fill="${colors.light}" font-family="sans-serif" font-weight="700" font-size="36" letter-spacing="4">${escape(label)}</text>` : ""}</svg>`;
+  const phase = motion === null ? 0 : motion * Math.PI * 2;
+  const movingMain =
+    motion === null
+      ? scaledMain
+      : `<g transform="translate(0 ${(Math.sin(phase) * 10).toFixed(2)}) rotate(${(Math.sin(phase) * 1.5).toFixed(2)} 384 510)">${scaledMain}</g>`;
+  const movingSparkles =
+    motion === null
+      ? ""
+      : [0, 1, 2]
+          .map((index) => {
+            const x = 150 + index * 225 + Math.sin(phase + index) * 18;
+            const y = 255 + index * 72 + Math.cos(phase + index) * 17;
+            return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${(3 + (1 + Math.sin(phase + index)) * 2).toFixed(2)}" fill="${index % 2 ? colors.secondary : colors.light}" opacity="${(0.3 + (1 + Math.sin(phase + index)) * 0.25).toFixed(2)}"/>`;
+          })
+          .join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 768 768" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${colors.background}"/><stop offset=".57" stop-color="${colors.middle}"/><stop offset="1" stop-color="${colors.background}"/></linearGradient><radialGradient id="glow"><stop stop-color="${colors.accent}" stop-opacity=".32"/><stop offset="1" stop-color="${colors.accent}" stop-opacity="0"/></radialGradient><radialGradient id="planet" cx=".29" cy=".22"><stop stop-color="${colors.light}"/><stop offset=".36" stop-color="${colors.accent}"/><stop offset=".78" stop-color="${colors.middle}"/><stop offset="1" stop-color="${colors.background}"/></radialGradient></defs><rect width="768" height="768" fill="url(#bg)"/><circle cx="384" cy="385" r="365" fill="url(#glow)"/>${scene ? stars(random, colors, 95) : ""}${isSun ? `<circle cx="${subject === "sunset" ? 384 : 566}" cy="${subject === "sunset" ? 350 : 245}" r="${subject === "sunset" ? 91 : 61}" fill="${colors.secondary}" opacity=".72"/><circle cx="${subject === "sunset" ? 384 : 566}" cy="${subject === "sunset" ? 350 : 245}" r="${subject === "sunset" ? 108 : 77}" fill="none" stroke="${colors.light}" stroke-width="2" opacity=".36"/>` : ""}<path d="M0 688q164-73 302-21t248 7 218-12v106H0Z" fill="${colors.background}" opacity=".43"/>${backdrop}${movingMain}${movingSparkles}${label ? `<text x="384" y="653" text-anchor="middle" fill="${colors.light}" font-family="sans-serif" font-weight="700" font-size="36" letter-spacing="4">${escape(label)}</text>` : ""}</svg>`;
   return { svg, subject };
 }
 
-export async function rasterize(input, { width, height } = {}) {
-  const image = sharp(input, { limitInputPixels: 64_000_000 });
-  if (width && height) image.resize(width, height, { fit: "fill" });
+export async function rasterize(input, { width, height, format = "png" } = {}) {
+  const image = sharp(input, {
+    limitInputPixels: 64_000_000,
+    animated: format === "gif",
+  });
+  const metadata = await image.metadata();
+  if (format === "gif") {
+    if (metadata.format !== "gif" || (metadata.pages || 1) < 2)
+      throw new Error("The image service did not return an animated GIF.");
+    const pageHeight = metadata.pageHeight || metadata.height;
+    if (
+      !width ||
+      !height ||
+      (metadata.width === width && pageHeight === height)
+    )
+      return {
+        data: Buffer.isBuffer(input) ? input : Buffer.from(input),
+        info: { ...metadata, width: metadata.width, height: pageHeight },
+      };
+    return image
+      .resize(width, height, { fit: "cover" })
+      .gif({ loop: 0, delay: metadata.delay, effort: 7 })
+      .toBuffer({ resolveWithObject: true })
+      .then((output) => ({
+        ...output,
+        info: { ...output.info, height: output.info.pageHeight || height },
+      }));
+  }
+  if (width && height) image.resize(width, height, { fit: "cover" });
   return image
     .png({ compressionLevel: 8 })
     .toBuffer({ resolveWithObject: true });
@@ -423,5 +467,55 @@ export async function renderOffline(prompt, dimensions) {
     width: output.info.width,
     height: output.info.height,
     subject: artwork.subject,
+  };
+}
+
+export function gifDimensions({ width = 768, height = 768 } = {}) {
+  const scale = Math.min(1, 1024 / Math.max(width, height));
+  return {
+    width: Math.max(64, Math.round(width * scale)),
+    height: Math.max(64, Math.round(height * scale)),
+  };
+}
+
+export async function renderOfflineAnimation(prompt, dimensions) {
+  const target = gifDimensions(dimensions);
+  const scale = Math.min(1, 512 / Math.max(target.width, target.height));
+  const frameWidth = Math.max(64, Math.round(target.width * scale));
+  const frameHeight = Math.max(64, Math.round(target.height * scale));
+  const count = 8;
+  const frames = [];
+  let subject;
+  for (let index = 0; index < count; index += 1) {
+    const artwork = offlineArtwork(prompt, {
+      width: frameWidth,
+      height: frameHeight,
+      motion: index / count,
+    });
+    subject = artwork.subject;
+    frames.push(
+      await sharp(Buffer.from(artwork.svg), { limitInputPixels: 64_000_000 })
+        .ensureAlpha()
+        .raw()
+        .toBuffer(),
+    );
+  }
+  const data = await sharp(Buffer.concat(frames), {
+    raw: {
+      width: frameWidth,
+      height: frameHeight * count,
+      channels: 4,
+      pageHeight: frameHeight,
+    },
+    limitInputPixels: 64_000_000,
+  })
+    .gif({ loop: 0, delay: Array(count).fill(120), effort: 7 })
+    .toBuffer();
+  const output = await rasterize(data, { ...target, format: "gif" });
+  return {
+    buffer: output.data,
+    width: output.info.width,
+    height: output.info.height,
+    subject,
   };
 }

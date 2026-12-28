@@ -124,7 +124,9 @@ export function createApp(config = getConfig()) {
         request.params.filename,
       );
       response.set({
-        "Content-Type": "image/png",
+        "Content-Type": /\.gif$/i.test(request.params.filename)
+          ? "image/gif"
+          : "image/png",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Content-Type-Options": "nosniff",
       });

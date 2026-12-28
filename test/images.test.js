@@ -16,8 +16,12 @@ import {
 import {
   imageCapabilityRequest,
   imageDimensions,
+  imageFormat,
   imageIntent,
   imageModelPrompt,
+  imageNegativePrompt,
+  imageStyle,
+  imageStylePrompt,
 } from "../shared/image-intent.js";
 import { browserImageAvailable } from "../src/browser-image.js";
 import { ensureWorkspace } from "../server/workspace.js";
@@ -61,8 +65,23 @@ async function fixtureImage() {
     .toBuffer();
 }
 
-function binary(bytes) {
-  return new Response(bytes, { headers: { "Content-Type": "image/png" } });
+function binary(bytes, type = "image/png") {
+  return new Response(bytes, { headers: { "Content-Type": type } });
+}
+
+async function fixtureGif() {
+  const frames = await Promise.all(
+    ["#ff6347", "#45a9ef"].map((background) =>
+      sharp({ create: { width: 32, height: 24, channels: 4, background } })
+        .raw()
+        .toBuffer(),
+    ),
+  );
+  return sharp(Buffer.concat(frames), {
+    raw: { width: 32, height: 48, channels: 4, pageHeight: 24 },
+  })
+    .gif({ loop: 0, delay: [120, 120] })
+    .toBuffer();
 }
 function json(value) {
   return new Response(JSON.stringify(value), {
@@ -145,6 +164,96 @@ test("follow-up image prompts preserve the subject and latest changes", () => {
   assert.deepEqual(imageDimensions("1024x1536"), { width: 1024, height: 1536 });
 });
 
+test("realistic is the default, anime is opt-in, and still animation style differs from moving GIFs", () => {
+  for (const prompt of [
+    "a cat",
+    "a realistic cat",
+    "a cat, no anime",
+    "anime nahi, realistic billi",
+    "anime jaisi nahi, haqeeqi billi",
+    "anime type nahi chahiye",
+    "ایک بلی، اینیمے نہیں",
+    "a cat. Revised request: Make it realistic",
+  ])
+    assert.equal(imageStyle(prompt), "realistic", prompt);
+  for (const prompt of [
+    "an anime cat",
+    "a manga illustration of a cat",
+    "a realistic cat. Revised request: Make it anime",
+  ])
+    assert.equal(imageStyle(prompt), "anime", prompt);
+  assert.equal(imageStyle("a cat in 3D animation style"), "animation");
+  assert.equal(imageStyle("a realistic animation of a cat"), "realistic");
+  assert.equal(
+    imageStyle("an anime cat. Revised request: Animate it"),
+    "anime",
+  );
+  assert.equal(
+    imageStyle("a realistic cat. Revised request: Make it 3D animation style"),
+    "animation",
+  );
+  assert.match(
+    imageStylePrompt("a cat"),
+    /Photorealistic.*No anime.*Subject: a cat/,
+  );
+  assert.doesNotMatch(imageStylePrompt("a cat", "anime"), /No anime/);
+  assert.match(imageNegativePrompt("realistic"), /anime, manga, cartoon/);
+  assert.doesNotMatch(imageNegativePrompt("anime"), /anime/);
+  assert.equal(imageFormat("Create an animation of a cat"), "gif");
+  assert.equal(imageFormat("Create an animated GIF in animation style"), "gif");
+  assert.equal(imageFormat("Animate it in 3D style"), "gif");
+  assert.equal(imageFormat("a 3D animation style cat"), "png");
+  assert.equal(imageFormat("a still image in animation style"), "png");
+  assert.equal(imageFormat("anime style, not animated"), "png");
+  assert.equal(
+    imageFormat("a cat GIF. Revised request: Make it a still image"),
+    "png",
+  );
+  assert.equal(
+    imageFormat("animation style cat. Revised request: Animate it"),
+    "gif",
+  );
+  assert.equal(
+    imageIntent([{ role: "user", content: "Create an animation of a cat" }])
+      .prompt,
+    "animation cat",
+  );
+  assert.equal(
+    imageIntent([{ role: "user", content: "Generate an animation" }])
+      .needsSubject,
+    true,
+  );
+  const followups = [
+    { role: "user", content: "Generate an image of a cat" },
+    { role: "assistant", content: "Done." },
+    { role: "user", content: "Make it anime" },
+    { role: "assistant", content: "Done." },
+    { role: "user", content: "Make it blue" },
+  ];
+  const result = imageIntent(followups);
+  assert.match(result.prompt, /Make it anime.*Make it blue/);
+  assert.equal(imageStyle(result.prompt), "anime");
+  const gifFollowup = imageIntent([
+    { role: "user", content: "Generate an image of a cat" },
+    { role: "assistant", content: "Done." },
+    { role: "user", content: "Make it a GIF" },
+  ]);
+  assert.match(gifFollowup.prompt, /cat.*Make it a GIF/);
+  assert.equal(imageFormat(gifFollowup.prompt), "gif");
+  assert.equal(
+    imageFormat(
+      imageIntent([
+        { role: "user", content: "Generate an image of a cat" },
+        { role: "assistant", content: "Done." },
+        { role: "user", content: "Make it a GIF" },
+        { role: "assistant", content: "Done." },
+        { role: "user", content: "Make it blue" },
+      ]).prompt,
+    ),
+    "gif",
+  );
+});
+
 test("offline images are genuine PNGs, respect dimensions and have no Orbit quota", async (t) => {
   const root = await temporary(t);
   const config = {
@@ -207,6 +316,165 @@ test("public image failures fall back honestly without exposing provider errors 
   assert.match(requests[0].url, /^https:\/\/image\.pollinations\.ai\/prompt\//);
   assert.equal(requests[0].options.headers, undefined);
   assert.equal(requests[0].options.redirect, "error");
+});
+
+test("a Pollinations key is detected in auto mode and authenticated stills use a realistic model and prompt", async (t) => {
+  const root = await temporary(t);
+  const bytes = await fixtureImage();
+  const requests = [];
+  const config = {
+    ...getConfig({ POLLINATIONS_API_KEY: "private-image-key" }),
+    workspace: root,
+    imageFetch: async (url, options) => {
+      requests.push({ url: new URL(String(url)), options });
+      return binary(bytes);
+    },
+  };
+  assert.equal(config.imageProvider, "pollinations");
+  assert.equal(imageProvider(config), "pollinations");
+  assert.equal(publicConfig(config).imageBackendConfigured, true);
+  assert.equal(
+    JSON.stringify(publicConfig(config)).includes("private-image-key"),
+    false,
+  );
+  assert.equal(browserHandoff(config, true, "a cat"), false);
+  assert.equal(
+    getConfig({ POLLINATIONS_KEY: "private-alias" }).imageProvider,
+    "pollinations",
+  );
+  const result = await generateImage({
+    prompt: "a cat",
+    width: 64,
+    height: 64,
+    config,
+  });
+  assert.equal(result.kind, "ai");
+  assert.equal(result.style, "realistic");
+  assert.equal(result.format, "png");
+  assert.equal(result.model, "black-forest-labs/flux.2-klein-4b");
+  assert.equal(result.width, 64);
+  assert.equal(result.height, 64);
+  assert.equal(requests[0].url.origin, "https://gen.pollinations.ai");
+  assert.equal(
+    requests[0].url.searchParams.get("model"),
+    "black-forest-labs/flux.2-klein-4b",
+  );
+  assert.equal(requests[0].url.searchParams.get("width"), "256");
+  assert.equal(requests[0].url.searchParams.get("height"), "256");
+  assert.equal(
+    requests[0].options.headers.Authorization,
+    "Bearer private-image-key",
+  );
+  assert.equal(requests[0].url.searchParams.has("key"), false);
+  assert.match(
+    decodeURIComponent(requests[0].url.pathname),
+    /Photorealistic.*No anime.*Subject: a cat/,
+  );
+  await generateImage({ prompt: "an anime cat", config });
+  assert.match(
+    decodeURIComponent(requests[1].url.pathname),
+    /Japanese anime.*Subject: an anime cat/,
+  );
+  assert.doesNotMatch(decodeURIComponent(requests[1].url.pathname), /No anime/);
+});
+
+test("moving animation uses a separate Pollinations GIF model and preserves all frames", async (t) => {
+  const root = await temporary(t);
+  const bytes = await fixtureGif();
+  const calls = [];
+  const config = {
+    ...getConfig({
+      POLLINATIONS_API_KEY: "private-image-key",
+      ORBIT_IMAGE_MODEL: "custom-still-model",
+    }),
+    workspace: root,
+    imageFetch: async (url, options) => {
+      calls.push({ url: new URL(String(url)), options });
+      return binary(bytes, "image/gif");
+    },
+  };
+  assert.equal(
+    browserHandoff(
+      { imageProvider: "auto" },
+      true,
+      "Create an animation of a cat",
+    ),
+    false,
+  );
+  assert.equal(
+    browserHandoff({ imageProvider: "auto" }, true, "a cat in animation style"),
+    true,
+  );
+  const result = await generateImage({
+    prompt: "Create an animation of a cat",
+    width: 64,
+    height: 64,
+    config,
+  });
+  assert.equal(result.kind, "ai");
+  assert.equal(result.format, "gif");
+  assert.equal(result.model, "hotshotco/hotshot-xl");
+  assert.equal(result.style, "animation");
+  assert.equal(result.width, 64);
+  assert.equal(result.height, 64);
+  assert.match(result.filename, /\.gif$/);
+  assert.equal(calls[0].url.searchParams.get("model"), "hotshotco/hotshot-xl");
+  assert.equal(calls[0].url.searchParams.get("width"), "512");
+  assert.equal(calls[0].url.searchParams.get("height"), "512");
+  assert.equal(calls[0].url.searchParams.has("output_format"), false);
+  assert.match(decodeURIComponent(calls[0].url.pathname), /looping motion/);
+  const saved = await readGeneratedImage(config, result.filename);
+  const metadata = await sharp(saved, { animated: true }).metadata();
+  assert.equal(metadata.format, "gif");
+  assert.equal(metadata.pages, 2);
+  assert.equal(metadata.width, 64);
+  assert.equal(metadata.pageHeight, 64);
+  assert.deepEqual(metadata.delay, [120, 120]);
+});
+
+test("offline animation is a real looping GIF and does not pretend to be AI", async (t) => {
+  const root = await temporary(t);
+  let requests = 0;
+  const config = {
+    ...getConfig({}),
+    workspace: root,
+    imageFetch: () => {
+      requests += 1;
+      throw new Error("Should not call classic AI for GIFs");
+    },
+  };
+  const result = await generateImage({
+    prompt: "Make a GIF of a blue cat",
+    width: 128,
+    height: 96,
+    config,
+  });
+  assert.equal(requests, 0);
+  assert.equal(result.kind, "illustration");
+  assert.equal(result.format, "gif");
+  assert.equal(result.fallback, true);
+  assert.match(result.note, /configured Pollinations secret key/i);
+  const saved = await readGeneratedImage(config, result.filename);
+  const metadata = await sharp(saved, { animated: true }).metadata();
+  assert.equal(metadata.format, "gif");
+  assert.equal(metadata.pages, 8);
+  assert.equal(metadata.pageHeight, 96);
+  assert.equal(metadata.width, 128);
+  assert.equal(metadata.loop, 0);
+  assert.deepEqual(metadata.delay, Array(8).fill(120));
+});
+
+test("Pollinations authentication failures are explained without exposing the key", async (t) => {
+  const root = await temporary(t);
+  const config = {
+    ...getConfig({ POLLINATIONS_API_KEY: "private-image-key" }),
+    workspace: root,
+    imageFetch: () => new Response("private-image-key", { status: 401 }),
+  };
+  const result = await generateImage({ prompt: "a cat", config });
+  assert.equal(result.kind, "illustration");
+  assert.match(result.note, /HTTP 401.*secret API key is missing or invalid/i);
+  assert.doesNotMatch(result.note, /private-image-key/);
 });
 
 test("a working public image provider is saved and marked as AI rather than offline", async (t) => {
@@ -282,7 +550,8 @@ test("ComfyUI can discover a checkpoint, queue a workflow, poll history and fetc
   assert.equal(calls[0].options.headers.Authorization, "Bearer private");
   const workflow = JSON.parse(calls[1].options.body).prompt;
   assert.equal(workflow[1].inputs.ckpt_name, "sd_xl_base_1.0.safetensors");
-  assert.equal(workflow[2].inputs.text, "a dragon");
+  assert.match(workflow[2].inputs.text, /Photorealistic.*Subject: a dragon/);
+  assert.match(workflow[3].inputs.text, /anime, manga, cartoon/);
   assert.equal(workflow[4].inputs.width, 768);
   assert.equal(calls[3].endpoint.searchParams.get("filename"), "orbit.png");
 });
@@ -299,7 +568,11 @@ test("Automatic1111 and OpenAI-compatible backends accept native responses", asy
       imageBaseURL: "http://127.0.0.1:7860",
       imageFetch: async (url, options) => {
         assert.equal(String(url), "http://127.0.0.1:7860/sdapi/v1/txt2img");
-        assert.equal(JSON.parse(options.body).prompt, "a cat");
+        assert.match(
+          JSON.parse(options.body).prompt,
+          /Photorealistic.*Subject: a cat/,
+        );
+        assert.match(JSON.parse(options.body).negative_prompt, /anime/);
         return json({ images: [bytes.toString("base64")] });
       },
     },
@@ -412,7 +685,10 @@ test("on-device handoff translates Roman Urdu and Urdu, buffers a fallback, and 
   });
   const request = event(events, "image_request");
   assert.equal(request.prompt, "billi");
-  assert.equal(request.modelPrompt, "cat");
+  assert.match(request.modelPrompt, /Photorealistic.*Subject: cat/);
+  assert.match(request.modelPrompt, /No anime/);
+  assert.equal(request.style, "realistic");
+  assert.equal(request.format, "png");
   assert.equal(request.language, "roman");
   assert.match(request.successText, /Aapki tasveer/);
   assert.match(request.fallbackText, /offline illustration/);
@@ -481,6 +757,48 @@ test("browser PNG uploads are validated, idempotent and scoped to the base works
     ).status,
     400,
   );
+});
+
+test("image API serves animated GIF previews and downloads with the right MIME type", async (t) => {
+  const root = await temporary(t);
+  const config = {
+    ...getConfig({ VERCEL: "1" }),
+    workspace: root,
+    imageProvider: "offline",
+  };
+  const app = createApp(config);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${base}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: "chat",
+      messages: [{ role: "user", content: "Create a GIF of a robot, 128x96" }],
+    }),
+  });
+  const cookie = response.headers.get("set-cookie")?.split(";")[0];
+  const events = (await response.text())
+    .split("\n")
+    .filter((item) => item.startsWith("data: "))
+    .map((item) => JSON.parse(item.slice(6)));
+  const image = events.find((item) => item.url?.startsWith("/api/images/"));
+  assert.equal(image.format, "gif");
+  const preview = await fetch(`${base}${image.url}`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get("content-type"), "image/gif");
+  assert.equal(preview.headers.get("x-content-type-options"), "nosniff");
+  const bytes = Buffer.from(await preview.arrayBuffer());
+  assert.equal((await sharp(bytes, { animated: true }).metadata()).pages, 8);
+  const download = await fetch(`${base}${image.downloadUrl}`, {
+    headers: { Cookie: cookie },
+  });
+  assert.match(download.headers.get("content-disposition"), /\.gif"$/);
+  assert.equal((await fetch(`${base}${image.url}`)).status, 404);
 });
 
 test("image API serves PNG previews and download headers and isolates published browser sessions", async (t) => {

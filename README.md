@@ -37,11 +37,11 @@ For an OpenAI-compatible provider, use `OPENAI_API_KEY` and `AI_MODEL=gpt-4o-min
 
 ## Images
 
-Ask in Chat or Cowork: `Generate an image of a blue cat in space`, `Mujhe aik billi ki tasveer banao`, or `ایک بلی کی تصویر بناؤ`. Images appear inline and can be opened or downloaded as PNG. Follow-ups such as `Make it blue` reuse the last image subject. The Images tool is enabled by default; it can be switched off in Agent Tools. Orbit applies no image quota or content filter and does not require a key for its offline fallback.
+Ask in Chat or Cowork: `Generate an image of a blue cat in space`, `Mujhe aik billi ki tasveer banao`, or `ایک بلی کی تصویر بناؤ`. Realistic/photographic style is the default, not anime. Ask explicitly for `anime style` or `3D animation style` for a still PNG; say `Create an animation of a cat`, `Animate it`, or `Make a GIF` for moving output. Follow-ups such as `Make it blue` reuse the last image subject and style. Images and GIFs appear inline and can be opened or downloaded; the Images tool is enabled by default and can be switched off in Agent Tools. Orbit applies no image quota or content filter and does not require a key for its offline fallback.
 
 By default, a supported browser can run [NanoDiffuser](https://huggingface.co/utkucoban/NanoDiffuser) directly on its GPU through WebGPU (Chrome/Edge with hardware acceleration and `shader-f16` support). The model downloads about 400 MB only when you first request an image; subsequent requests can use the browser cache. It generates 512×512 AI images in one step, and Orbit can resize or crop to your requested dimensions. The model is English-oriented; Orbit translates common Roman Urdu and Urdu image terms locally. Model files come from Hugging Face, but the prompt is processed on your device and is not sent to Hugging Face; the generated PNG is cached in your browser and optionally saved to this Orbit workspace. The model retains its OpenRAIL++ license and use-based terms; Orbit does not add a content filter or promise that a third-party model is unrestricted.
 
-If on-device AI is unsupported, Orbit can try Pollinations’ keyless classic image endpoint (one image per 45 seconds per IP, 768×768 maximum), then creates a clearly labeled, locally rendered procedural illustration if the public service is unavailable. If a supported browser’s on-device model fails, Orbit shows the offline illustration instead. The offline illustration is not a neural model or a photorealistic replacement. For a self-hosted alternative, use ComfyUI or AUTOMATIC1111 below; hardware, hosting, model licenses and local laws still apply. Orbit does not claim a model or GPU is connected unless it is configured or the browser confirms support.
+If on-device AI is unsupported, Orbit can try Pollinations’ keyless classic image endpoint (one image per 45 seconds per IP, 768×768 maximum), then creates a clearly labeled, locally rendered procedural illustration if the public service is unavailable. If a supported browser’s on-device model fails, Orbit shows the offline illustration instead. The offline illustration is not a neural model or a photorealistic replacement. For moving GIFs, Orbit uses Pollinations’ authenticated Hotshot-XL model by default (native 512×512, paid-only); without a configured key or if that service fails, it can create a clearly labeled procedural offline GIF, not an AI animation. GIF output is capped at 1024 pixels per side. For a self-hosted alternative for still images, use ComfyUI or AUTOMATIC1111 below; hardware, hosting, model licenses and local laws still apply. Orbit does not claim a model or GPU is connected unless it is configured or the browser confirms support.
 
 Optional server-side backends (not required for offline images):
 
@@ -65,14 +65,18 @@ Optional server-side backends (not required for offline images):
 # ORBIT_IMAGE_API_KEY=
 
 # Pollinations' authenticated API (optional; the classic endpoint needs no key)
-# ORBIT_IMAGE_PROVIDER=pollinations
+# Set the secret sk_ key; auto detects it and prefers it to browser/public AI.
 # POLLINATIONS_API_KEY=
+# POLLINATIONS_KEY=  # optional alias
+# ORBIT_IMAGE_PROVIDER=pollinations  # optional when the key is present
+# ORBIT_IMAGE_MODEL=black-forest-labs/flux.2-klein-4b  # optional still-image override
+# ORBIT_IMAGE_ANIMATION_MODEL=hotshotco/hotshot-xl  # optional GIF override; paid-only by default
 
 # Offline procedural illustrations only; no external image service
 # ORBIT_IMAGE_PROVIDER=offline
 ```
 
-For a custom backend, use `ORBIT_IMAGE_API_KEY` if it needs authentication; unrelated OpenAI credentials are not forwarded to ComfyUI. The optional `ORBIT_IMAGE_TIMEOUT` is in milliseconds; `ORBIT_IMAGE_FALLBACK=false` disables the offline fallback when an explicitly configured AI backend fails. Generated files are stored outside selected-folder copies under `generated-images/`; on Vercel they are temporary and isolated per browser, and the UI also caches images in browser IndexedDB when available. Only the current image description (plus an earlier image prompt for a follow-up) is sent to a public image service, never the general chat history or workspace attachments.
+For Pollinations, add `POLLINATIONS_API_KEY` to the Vercel project’s Production environment (or `.env` locally) and redeploy; never put it in a `VITE_` variable or share it in chat. Use a secret `sk_` key, not a publishable `pk_` app key. Orbit automatically detects the key and selects Pollinations even if `ORBIT_IMAGE_PROVIDER` is unset. Still images default to FLUX.2 Klein 4B with explicit photorealistic prompts; `ORBIT_IMAGE_MODEL` overrides that choice. Moving GIFs use a separate model so a still-image override does not accidentally break animation. Provider prices, balance and key permissions still apply. For a custom backend, use `ORBIT_IMAGE_API_KEY` if it needs authentication; unrelated OpenAI credentials are not forwarded to ComfyUI. The optional `ORBIT_IMAGE_TIMEOUT` is in milliseconds; `ORBIT_IMAGE_FALLBACK=false` disables the offline fallback when an explicitly configured AI backend fails. Generated files are stored outside selected-folder copies under `generated-images/`; on Vercel they are temporary and isolated per browser, and the UI also caches images in browser IndexedDB when available. Only the current image description (plus an earlier image prompt for a follow-up) is sent to a public image service, never the general chat history or workspace attachments.
 
 ## What works
 
@@ -84,7 +88,7 @@ For a custom backend, use `ORBIT_IMAGE_API_KEY` if it needs authentication; unre
 - Terminal: `ls`, `pwd`, `git status/diff/log/branch`, `rg`, `npm test`, `npm run build/lint/check`, and `node`/`python` version checks. Commands have a 15-second timeout and no shell operators by default.
 - GitHub: public repository, issue, and pull request lookups. Optional `GITHUB_TOKEN` for higher limits/private access when permitted.
 - Web search: optional Tavily integration. Set `TAVILY_API_KEY` to enable it; it is clearly marked unconfigured otherwise.
-- Images: native Chat/Cowork generation, inline previews, PNG download, contextual follow-ups, and an offline illustration fallback without an Orbit quota.
+- Images: native Chat/Cowork generation, realistic-by-default stills, optional anime/3D styles, animated GIFs, inline previews, downloads, contextual follow-ups, and honest offline fallbacks without an Orbit quota.
 - Text attachments up to 100 KB; they are saved to `uploads/` in the workspace.
 - Open a local folder from the browser: supported browsers grant read/write access to the selected folder, and agent text edits sync back. Other browsers can import a copy; download edited files or a ZIP to save them.
 - Local browser chat history, tool toggles, workspace file viewer, and activity panel.

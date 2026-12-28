@@ -50,13 +50,23 @@ export function getConfig(env = process.env) {
   const imageBaseURL = String(env.ORBIT_IMAGE_BASE_URL || "")
     .trim()
     .replace(/\/$/, "");
+  const pollinationsKey = String(
+    env.POLLINATIONS_API_KEY || env.POLLINATIONS_KEY || "",
+  ).trim();
+  const explicitImageKey = String(env.ORBIT_IMAGE_API_KEY || "").trim();
   const imageApiKey =
-    env.ORBIT_IMAGE_API_KEY ||
     (imageProvider === "pollinations"
-      ? env.POLLINATIONS_API_KEY || ""
-      : !imageBaseURL && ["auto", "openai"].includes(imageProvider)
-        ? env.OPENAI_API_KEY || ""
-        : "");
+      ? pollinationsKey || explicitImageKey
+      : "") ||
+    (imageProvider === "auto" && !imageBaseURL
+      ? pollinationsKey || explicitImageKey || env.OPENAI_API_KEY || ""
+      : imageProvider === "openai"
+        ? explicitImageKey || env.OPENAI_API_KEY || ""
+        : explicitImageKey);
+  const resolvedImageProvider =
+    imageProvider === "auto" && !imageBaseURL && pollinationsKey
+      ? "pollinations"
+      : imageProvider;
   const imageTimeout = Number(env.ORBIT_IMAGE_TIMEOUT);
   return {
     port: Number(env.PORT || 3000),
@@ -79,10 +89,11 @@ export function getConfig(env = process.env) {
         .trim()
         .toLowerCase(),
     ),
-    imageProvider,
+    imageProvider: resolvedImageProvider,
     imageBaseURL,
     imageApiKey,
     imageModel: String(env.ORBIT_IMAGE_MODEL || "").trim(),
+    imageAnimationModel: String(env.ORBIT_IMAGE_ANIMATION_MODEL || "").trim(),
     imageTimeout:
       Number.isFinite(imageTimeout) && imageTimeout > 0
         ? imageTimeout

@@ -136,7 +136,7 @@ export const definitions = [
     name: "generate_image",
     group: "images",
     description:
-      "Generate an image from a detailed visual description and return a downloadable preview. Use when the user asks for an image, picture, illustration, logo, poster, or artwork; do not claim an AI model was used when the result says offline illustration. No Orbit image quota is applied.",
+      "Generate an image or animated GIF from a detailed visual description and return a downloadable preview. Realistic photography is the default; use anime or animation style only when requested. Use GIF for moving animation, and PNG for still artwork. Do not claim an AI model was used when the result says offline. No Orbit image quota is applied.",
     parameters: {
       type: "object",
       properties: {
@@ -147,6 +147,17 @@ export const definitions = [
         },
         width: { type: "integer", description: "Optional width in pixels." },
         height: { type: "integer", description: "Optional height in pixels." },
+        style: {
+          type: "string",
+          enum: ["realistic", "anime", "animation", "illustration"],
+          description:
+            "Visual style; realistic by default unless requested otherwise.",
+        },
+        format: {
+          type: "string",
+          enum: ["png", "gif"],
+          description: "PNG for a still image, GIF for moving animation.",
+        },
       },
       required: ["prompt"],
     },
@@ -543,6 +554,8 @@ export async function executeTool(name, args = {}, config, signal) {
         prompt: args.prompt,
         width: args.width,
         height: args.height,
+        style: args.style,
+        format: args.format,
         config,
         signal,
       });

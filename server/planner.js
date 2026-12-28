@@ -1,4 +1,5 @@
 import { isFolderTextRequest } from "../shared/folder-intent.js";
+import { imageFormat } from "../shared/image-intent.js";
 
 export function splitTasks(prompt) {
   const parts = [];
@@ -49,11 +50,13 @@ export function splitTasks(prompt) {
 
 export function taskLabel(task) {
   if (
-    /\b(?:generate|create|make|draw|paint|design|render|illustrate)\b.*\b(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper)\b|\b(?:tasveer|tasvir|photo)\b.*\b(?:banao|bana|banado)\b/i.test(
+    /\b(?:generate|create|make|draw|paint|design|render|illustrate|animate)\b.*\b(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|animation|gif)\b|\b(?:tasveer|tasvir|photo|animation|gif)\b.*\b(?:banao|bana|banado|banana|banwana)\b|^\s*animate\s+\S/i.test(
       task,
     )
   )
-    return "Generate the image";
+    return imageFormat(task) === "gif"
+      ? "Generate the animation"
+      : "Generate the image";
   if (
     /\b(summarize|summary|overview)\b/i.test(task) &&
     /\b(folder|workspace|project|codebase)\b/i.test(task)

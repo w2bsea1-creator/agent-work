@@ -1,16 +1,19 @@
-const imageNoun =
+const stillNoun =
   /\b(?:images?|pictures?|photos?|photographs?|illustrations?|artworks?|drawings?|paintings?|posters?|logos?|wallpapers?|banners?|icons?|avatars?|graphics?|tasveer(?:en|ain|on|s)?|tasvir(?:en|ain|on|s)?|taswe(er|ir)|tasaveer|tasaveeren)\b|تصویر|تصاویر|فوٹو|نقش|پوسٹر|لوگو/iu;
+const motionNoun =
+  /\b(?:animations?|animated|gifs?|motion|loops?|harakat|harkat|harkatein|mutaharrik|chalti|hilti)\b|اینیمیشن|انیمیشن|حرکت|متحرک|چلتی|ہلتی/iu;
+const imageNoun = new RegExp(`${stillNoun.source}|${motionNoun.source}`, "iu");
 const action =
-  /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|banao|banao|bana|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den|generate karo|draw karo)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/iu;
+  /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|animate|banao|banao|banao|bana|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den|generate karo|draw karo)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/iu;
 const question =
   /^(?:what|how|why|who|where|when|which|is it|are there|do you|does it|can (?:you|it|i) (?:really|actually)?\s*(?:generate|create|make|draw|produce)\s+(?:an?\s+|any\s+|the\s+)?(?:images?|pictures?|photos?|artwork|illustrations?)\s*[?!.]*$|kya (?:aap|tum|ye|yeh|you)|kya (?:image|tasveer)|kese|kaise|کیسے|کیا)/iu;
 const followup =
-  /\b(?:make (?:it|this|that)|change (?:it|this|that|the)|edit (?:it|this|that|the)|same (?:image|picture|photo|one)|another (?:one|version|variation|image|picture)|(?:a )?(?:new|different) (?:version|variation)|try (?:again|another)|(?:do|make|generate|create) (?:it|one|another) again|again|regenerate|variation|background|foreground|color|colour|palette|style|more|less|add|remove|replace|now (?:make|change|add)|turn (?:it|this|that)|is(?:ko|e|ki|ka|s? ko|s? ki|s? ka)|usko|us (?:ko|ki|ka)|dobara|dubara|phir|ab is|rang|badlo|badal|aur (?:ek|aik)|wapis)\b|اس کو|اس کا|اس کی|دوبارہ|پھر|رنگ|تبدیل/iu;
+  /\b(?:make (?:it|this|that)|change (?:it|this|that|the)|edit (?:it|this|that|the)|same (?:image|picture|photo|one)|another (?:one|version|variation|image|picture)|(?:a )?(?:new|different) (?:version|variation)|try (?:again|another)|(?:do|make|generate|create) (?:it|one|another) again|again|regenerate|variation|background|foreground|color|colour|palette|style|more|less|add|remove|replace|now (?:make|change|add)|turn (?:it|this|that)|animate|animation|gif|is(?:ko|e|ki|ka|s? ko|s? ki|s? ka)|usko|us (?:ko|ki|ka)|dobara|dubara|phir|ab is|rang|badlo|badal|aur (?:ek|aik)|wapis)\b|اس کو|اس کا|اس کی|دوبارہ|پھر|رنگ|تبدیل|حرکت|متحرک|اینیمیشن|انیمیشن/iu;
 
 const leading =
   /^(?:(?:please|kindly|hey|hi|hello|can you|could you|would you|will you|i want|i'd like|i would like|i need|help me|now|ab|mujhe|mere liye|mery liye|meri liye|mujhay|aap|plz|pls|meharbani|brah e meharbani)\s+)+/iu;
 const command =
-  /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|banao|banao|bana|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/giu;
+  /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|banao|banao|bana|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/giu;
 
 function cleanPrompt(value) {
   let prompt = String(value || "")
@@ -25,7 +28,7 @@ function cleanPrompt(value) {
       "",
     )
     .replace(command, " ")
-    .replace(imageNoun, " ")
+    .replace(stillNoun, " ")
     .replace(
       /\b(?:for me|to me|for us|please|kindly|plz|pls|of|depicting|showing|featuring|that shows|with (?:the )?subject|mere liye|mery liye|meri liye|mujhe|mujhay|me|ek|aik|ik|ki|ka|ke|ki ek|ka ek|ek aisi|aisi|aisa|aap|ab|now|do)\b|ایک|کی|کا|کے|مجھے|میرے لیے|براہ کرم/giu,
       " ",
@@ -104,6 +107,20 @@ const modelVocabulary = {
   badi: "large",
   khubsurat: "beautiful",
   khubsoorat: "beautiful",
+  haqeeqi: "realistic",
+  haqiqi: "realistic",
+  haqeeqat: "realistic",
+  haqeeqee: "realistic",
+  haqiq: "realistic",
+  haqeeq: "realistic",
+  waqai: "realistic",
+  waqei: "realistic",
+  asli: "realistic",
+  harakat: "motion",
+  harkat: "motion",
+  mutaharrik: "animated",
+  chalti: "moving",
+  hilti: "moving",
   tasveer: "image",
   tasvir: "image",
   raat: "night",
@@ -175,6 +192,17 @@ const modelVocabulary = {
   سڑک: "road",
   پل: "bridge",
   قلعہ: "castle",
+  حقیقی: "realistic",
+  حقیقت: "realistic",
+  واقعی: "realistic",
+  اصلی: "realistic",
+  حرکت: "motion",
+  متحرک: "animated",
+  چلتی: "moving",
+  ہلتی: "moving",
+  اینیمیشن: "animation",
+  انیمیشن: "animation",
+  انیمے: "anime",
 };
 
 export function imageModelPrompt(prompt) {
@@ -187,6 +215,144 @@ export function imageModelPrompt(prompt) {
     );
   }
   return value;
+}
+
+const styleMarkers = {
+  realistic:
+    /\b(?:photo[ -]?real(?:istic|ism)|photoreal(?:istic|ism)|realistic|realism|real[ -]?life|lifelike|life[ -]?like|naturalistic|natural[ -]?looking|true[ -]?to[ -]?life|photographic|photography|asli|asal|haqeeqi|haqiqi|haqeeqat|haqiqat|waqai|waqei|waqayi|hakeeki|haqeeqee|real|realist)\b|حقیقی|حقیقت|واقعی|اصلی|فوٹوریلسٹک|فوٹوگرافی|قدرتی/giu,
+  anime:
+    /\b(?:anime|manga|manhwa|chibi|cel[ -]?shaded|japanese[ -]?animation)\b|انیمے|اینیـمی|اینی می|مانگا|چبی/giu,
+  animation:
+    /\b(?:3[ -]?d|cgi|pixar|disney|dreamworks|animated|animations?|cartoons?|cartoony|toon|stylized|stylised)\b|تھری ڈی|تین جہتی|کارٹون|اینیمیشن|انیمیشن/giu,
+  illustration:
+    /\b(?:illustration|illustrated|drawing|sketch|watercolou?r|oil painting|painting|painted|hand[ -]?drawn|line art|vector art|flat art)\b|آرٹ|نقش|پینٹنگ|خاکہ/giu,
+};
+
+function styleMention(value, match) {
+  const before = value.slice(Math.max(0, match.index - 44), match.index);
+  const after = value.slice(
+    match.index + match[0].length,
+    match.index + match[0].length + 42,
+  );
+  if (
+    /\b(?:no|not|without|avoid|never|instead of|less|rather than|don'?t (?:want|make|use))\s+(?:(?:an?|the|any|like|look(?:ing)?|too|very|overly|a bit|some)\s+){0,4}$/i.test(
+      before,
+    ) ||
+    /\b(?:nahi|nahin|na|mat|bilkul nahi)\s*$/i.test(before) ||
+    /^(?:\s+(?:type|style|look|wala|wali|jaisa|jaisi|ki tarah|ki tarhan|bilkul|bilkul bhi|nahi|nahin|na|mat|banao|karna|ho)){0,4}\s+(?:nahi|nahin|na|mat)\b/i.test(
+      after,
+    ) ||
+    /(?:نہیں|نہ|مت|بغیر)\s*$/u.test(before) ||
+    /^\s*(?:(?:جیسا|جیسی|والی|والا|قسم|طرز|بالکل|بھی)\s+){0,3}(?:نہیں|نہ|مت)/u.test(
+      after,
+    )
+  )
+    return false;
+  return Boolean(match[0]);
+}
+
+export function imageStyle(prompt) {
+  const value = String(prompt || "");
+  let selected = null,
+    position = -1,
+    generic = null;
+  for (const [style, regex] of Object.entries(styleMarkers)) {
+    regex.lastIndex = 0;
+    for (const match of value.matchAll(regex)) {
+      if (!styleMention(value, match)) continue;
+      if (
+        style === "animation" &&
+        /^(?:animations?|animated|اینیمیشن|انیمیشن)$/iu.test(match[0])
+      ) {
+        generic = "animation";
+        continue;
+      }
+      if (
+        style === "illustration" &&
+        /^(?:illustration|illustrated|drawing|art|آرٹ|نقش)$/iu.test(match[0])
+      ) {
+        if (!generic) generic = "illustration";
+        continue;
+      }
+      if (match.index > position) {
+        selected = style;
+        position = match.index;
+      }
+    }
+  }
+  return selected || generic || "realistic";
+}
+
+const stillFormat =
+  /\b(?:still(?:\s+(?:image|picture|photo|frame|art|artwork))?|static|non[ -]?animated|not animated|no (?:motion|animation)|png|photograph|photo)\b|(?:نہ|نہیں)\s*(?:حرکت|متحرک)|ساکن|غیر متحرک/iu;
+const movingFormat =
+  /\b(?:gifs?|animate(?:d|s|ing)?|animations?|moving|motion|loops?|harakat|harkat|harkatein|mutaharrik|chalti|hilti)\b|اینیمیشن|انیمیشن|حرکت|متحرک|چلتی|ہلتی/iu;
+
+function formatMarkers(value) {
+  const markers = [];
+  for (const match of value.matchAll(new RegExp(stillFormat.source, "giu")))
+    markers.push({ index: match.index, format: "png" });
+  for (const match of value.matchAll(new RegExp(movingFormat.source, "giu"))) {
+    const before = value.slice(Math.max(0, match.index - 24), match.index);
+    const after = value.slice(match.index + match[0].length);
+    if (
+      /\b(?:not|no|without|avoid|never)\s+$/i.test(before) ||
+      /(?:نہ|نہیں|بغیر)\s*$/u.test(before) ||
+      (/\b(?:animations?|animated)\b|اینیمیشن|انیمیشن/i.test(match[0]) &&
+        (/^\s*(?:style|look|aesthetic|art|illustration|drawing|render|design)\b/i.test(
+          after,
+        ) ||
+          /\b(?:style|look|aesthetic|art|illustration|drawing|render|design)\s+(?:of|like|from)\s*$/i.test(
+            before,
+          ) ||
+          /^\s*(?:انداز|طرز|اسٹائل)/u.test(after)))
+    )
+      continue;
+    markers.push({ index: match.index, format: "gif" });
+  }
+  return markers.sort((a, b) => a.index - b.index);
+}
+
+export function imageFormat(prompt) {
+  return formatMarkers(String(prompt || "")).at(-1)?.format || "png";
+}
+
+const styleDirections = {
+  realistic:
+    "Photorealistic photograph, lifelike and natural, realistic skin, textures, anatomy and lighting. No anime, manga, cartoon, 3D illustration, exaggerated features, flat colors or plastic skin.",
+  anime:
+    "Japanese anime and manga illustration, expressive characters, clean linework, cel shading and stylized proportions, not a photograph.",
+  animation:
+    "High-quality 3D animated feature-film style, expressive characters, smooth rounded forms, detailed materials and cinematic lighting; not a photograph or Japanese anime.",
+  illustration:
+    "A polished illustration with deliberate artistic composition and detail. Preserve the requested art medium, not a photograph unless requested.",
+};
+
+export function imageStylePrompt(
+  prompt,
+  style = imageStyle(prompt),
+  format = imageFormat(prompt),
+) {
+  const value = String(prompt || "").trim();
+  const direction = styleDirections[style] || styleDirections.realistic;
+  const motion =
+    format === "gif"
+      ? " Smooth, coherent looping motion; preserve the same subject, features and scene between frames, with no flicker or abrupt jumps."
+      : "";
+  return value
+    ? `${direction} Subject: ${value}.${motion}`
+    : direction + motion;
+}
+
+export function imageNegativePrompt(style = "realistic") {
+  const quality =
+    "blurry, low quality, distorted, deformed, extra limbs, watermark, text artifacts";
+  if (style === "realistic")
+    return `${quality}, anime, manga, cartoon, 3d illustration, exaggerated features, plastic skin, flat colors, painterly rendering`;
+  if (style === "anime") return `${quality}, photorealistic, photograph`;
+  if (style === "animation")
+    return `${quality}, photograph, photorealistic, flat 2d anime`;
+  return quality;
 }
 
 export function imageDimensions(prompt) {
@@ -242,6 +408,38 @@ export function imageCapabilityRequest(value) {
   );
 }
 
+function explicitImage(value) {
+  return Boolean(
+    (imageNoun.test(value) && action.test(value)) ||
+      /^(?:(?:please|kindly|now|ab|mujhe|mere liye|plz|pls|can you|could you|would you|will you)\s+)*(?:draw|paint|illustrate|sketch|imagine|render|animate)\s+(?!how\b|why\b|what\b|if\b).{2,}/i.test(
+        value,
+      ) ||
+      /^\s*(?:an?\s+)?(?:image|picture|photo|illustration|poster|logo|wallpaper|animation|animated gif|gif)\s*:\s*\S/i.test(
+        value,
+      ) ||
+      /^\s*(?:an?\s+)?(?:animation|animated gif|gif)\s+(?:of|showing|featuring|depicting)\s+\S/i.test(
+        value,
+      ),
+  );
+}
+
+function pronounImageRequest(value) {
+  return /^(?:(?:please|kindly|now|ab)\s+)*(?:(?:make|change|edit|turn|convert|render|create|generate|animate|draw)\s+)?(?:it|this|that|the (?:image|picture|photo)|same (?:image|picture|photo|one))\b/i.test(
+    value,
+  );
+}
+
+function imageModification(value) {
+  return value
+    .replace(leading, "")
+    .replace(
+      /\b(?:please|kindly|plz|pls|now|ab|same (?:image|picture|photo|one)|the (?:image|picture|photo)|this (?:image|picture|photo)|that (?:image|picture|photo))\b/gi,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function imageIntent(messages) {
   if (!Array.isArray(messages) || !messages.length) return null;
   const latest = messages.at(-1);
@@ -274,19 +472,45 @@ export function imageIntent(messages) {
     !/\b(?:please|for me|of|depicting|showing|featuring)\b/i.test(value)
   )
     return null;
-  const explicit =
-    (imageNoun.test(value) && action.test(value)) ||
-    /^(?:(?:please|kindly|now|ab|mujhe|mere liye|plz|pls|can you|could you|would you|will you)\s+)*(?:draw|paint|illustrate|sketch|imagine|render)\s+(?!how\b|why\b|what\b|if\b).{2,}/i.test(
-      value,
-    ) ||
-    /^\s*(?:image|picture|photo|illustration|poster|logo|wallpaper)\s*:\s*\S/i.test(
-      value,
-    );
+  const explicit = explicitImage(value);
+  if (explicit && pronounImageRequest(value)) {
+    const prior = [...messages.slice(0, -1)]
+      .reverse()
+      .find(
+        (message) =>
+          message?.role === "user" &&
+          explicitImage(message.content) &&
+          !pronounImageRequest(message.content) &&
+          !imageCapabilityRequest(message.content),
+      );
+    if (prior && cleanPrompt(prior.content)) {
+      const later = messages.slice(messages.indexOf(prior) + 1, -1);
+      const revisions = later
+        .filter(
+          (message) =>
+            message?.role === "user" &&
+            (followup.test(message.content) ||
+              pronounImageRequest(message.content)) &&
+            !imageCapabilityRequest(message.content),
+        )
+        .map((message) => imageModification(message.content))
+        .filter(Boolean)
+        .slice(-3);
+      return {
+        prompt: `${cleanPrompt(prior.content)}. Revised request: ${[...revisions, imageModification(value)].filter(Boolean).join(". Revised request: ")}`,
+        needsSubject: false,
+        followup: true,
+      };
+    }
+    return { prompt: "", needsSubject: true, followup: false };
+  }
   if (explicit) {
     const prompt = cleanPrompt(value);
     if (
       !prompt ||
-      /^(?:something|anything|one|it|this|that|kuch|koi|please)$/i.test(prompt)
+      /^(?:something|anything|one|it|this|that|kuch|koi|please|animations?|gifs?|animated gif|animate(?:\s+(?:it|this|that))?)$/i.test(
+        prompt,
+      )
     )
       return { prompt: "", needsSubject: true, followup: false };
     return { prompt, needsSubject: false, followup: false };
@@ -298,30 +522,37 @@ export function imageIntent(messages) {
     )
   )
     return null;
-  const previous = [...messages.slice(0, -1)].reverse().find((message) => {
+  const prior = [...messages.slice(0, -1)].reverse().find((message) => {
     if (message?.role !== "user" || typeof message.content !== "string")
       return false;
-    if (imageCapabilityRequest(message.content)) return false;
-    return (
-      (imageNoun.test(message.content) && action.test(message.content)) ||
-      /^(?:draw|paint|illustrate|sketch|imagine|render)\s+/i.test(
-        message.content,
-      )
-    );
-  });
-  if (!previous) return null;
-  const original = cleanPrompt(previous.content);
-  if (!original) return null;
-  const modification = value
-    .replace(leading, "")
-    .replace(
-      /\b(?:please|kindly|plz|pls|now|ab|same (?:image|picture|photo|one)|the (?:image|picture|photo)|this (?:image|picture|photo)|that (?:image|picture|photo))\b/gi,
-      " ",
+    if (
+      imageCapabilityRequest(message.content) ||
+      pronounImageRequest(message.content)
     )
-    .replace(/\s+/g, " ")
-    .trim();
+      return false;
+    return explicitImage(message.content);
+  });
+  if (!prior) return null;
+  const original = cleanPrompt(prior.content);
+  if (!original) return null;
+  const later = messages.slice(messages.indexOf(prior) + 1, -1);
+  const revisions = later
+    .filter(
+      (message) =>
+        message?.role === "user" &&
+        typeof message.content === "string" &&
+        (followup.test(message.content) ||
+          pronounImageRequest(message.content)) &&
+        (!explicitImage(message.content) ||
+          pronounImageRequest(message.content)) &&
+        !imageCapabilityRequest(message.content),
+    )
+    .map((message) => imageModification(message.content))
+    .filter(Boolean)
+    .slice(-3);
+  const modification = imageModification(value) || "another variation";
   return {
-    prompt: `${original}. Revised request: ${modification || "another variation"}`,
+    prompt: `${original}. Revised request: ${[...revisions, modification].join(". Revised request: ")}`,
     needsSubject: false,
     followup: true,
   };
