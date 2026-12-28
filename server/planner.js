@@ -49,6 +49,12 @@ export function splitTasks(prompt) {
 
 export function taskLabel(task) {
   if (
+    /\b(?:generate|create|make|draw|paint|design|render|illustrate)\b.*\b(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper)\b|\b(?:tasveer|tasvir|photo)\b.*\b(?:banao|bana|banado)\b/i.test(
+      task,
+    )
+  )
+    return "Generate the image";
+  if (
     /\b(summarize|summary|overview)\b/i.test(task) &&
     /\b(folder|workspace|project|codebase)\b/i.test(task)
   )

@@ -34,6 +34,30 @@ export function getConfig(env = process.env) {
     : env.AI_MODEL || env.OPENAI_MODEL || "gpt-4o-mini";
   const serverless =
     env.VERCEL === "1" || env.VERCEL === "true" || Boolean(env.VERCEL_ENV);
+  const requestedImageProvider = String(env.ORBIT_IMAGE_PROVIDER || "auto")
+    .trim()
+    .toLowerCase();
+  const imageProvider = [
+    "auto",
+    "offline",
+    "pollinations",
+    "comfyui",
+    "automatic1111",
+    "openai",
+  ].includes(requestedImageProvider)
+    ? requestedImageProvider
+    : "auto";
+  const imageBaseURL = String(env.ORBIT_IMAGE_BASE_URL || "")
+    .trim()
+    .replace(/\/$/, "");
+  const imageApiKey =
+    env.ORBIT_IMAGE_API_KEY ||
+    (imageProvider === "pollinations"
+      ? env.POLLINATIONS_API_KEY || ""
+      : !imageBaseURL && ["auto", "openai"].includes(imageProvider)
+        ? env.OPENAI_API_KEY || ""
+        : "");
+  const imageTimeout = Number(env.ORBIT_IMAGE_TIMEOUT);
   return {
     port: Number(env.PORT || 3000),
     root,
@@ -52,6 +76,21 @@ export function getConfig(env = process.env) {
     live: Boolean(key || customBase),
     freeChat: !["false", "0", "off", "no"].includes(
       String(env.ORBIT_FREE_CHAT || "true")
+        .trim()
+        .toLowerCase(),
+    ),
+    imageProvider,
+    imageBaseURL,
+    imageApiKey,
+    imageModel: String(env.ORBIT_IMAGE_MODEL || "").trim(),
+    imageTimeout:
+      Number.isFinite(imageTimeout) && imageTimeout > 0
+        ? imageTimeout
+        : serverless
+          ? 45_000
+          : 90_000,
+    imageFallback: !["false", "0", "off", "no"].includes(
+      String(env.ORBIT_IMAGE_FALLBACK || "true")
         .trim()
         .toLowerCase(),
     ),
@@ -86,6 +125,12 @@ export const toolGroups = [
     description: "Look up public repositories and issues.",
     icon: "github",
   },
+  {
+    id: "images",
+    name: "Images",
+    description: "Generate and download images directly in chat.",
+    icon: "images",
+  },
 ];
 
 export function publicConfig(config) {
@@ -94,6 +139,16 @@ export function publicConfig(config) {
     provider: config.provider || (config.live ? "openai" : "local"),
     model: config.model,
     freeChat: Boolean(config.freeChat),
+    imageProvider: config.imageProvider || "auto",
+    imageAvailable: true,
+    imageBackendConfigured: Boolean(
+      config.imageBaseURL ||
+        config.imageApiKey ||
+        ["offline", "comfyui", "automatic1111", "openai"].includes(
+          config.imageProvider,
+        ),
+    ),
+    imageFallback: config.imageFallback !== false,
     workspace:
       config.workspaceLabel || path.basename(config.workspace) || "workspace",
     workspacePersistent: !config.serverless,

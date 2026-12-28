@@ -11,6 +11,7 @@ import {
   publicPathError,
 } from "./workspace.js";
 import { runAgent, validateRequest } from "./agent.js";
+import { readGeneratedImage, saveBrowserImage } from "./images.js";
 import {
   folderConfig,
   folderPath,
@@ -51,6 +52,7 @@ export function createApp(config = getConfig()) {
         workspaceLabel: path.basename(config.workspace) || "workspace",
       };
     }
+    base.imageWorkspace = base.workspace;
     const headerId = request.get("X-Orbit-Folder");
     const folderId = headerId || request.body?.folderId;
     try {
@@ -96,6 +98,48 @@ export function createApp(config = getConfig()) {
   app.get("/api/config", (request, response) =>
     response.json(publicConfig(request.orbitConfig)),
   );
+  app.post(
+    "/api/images",
+    express.raw({ type: "image/png", limit: "8mb" }),
+    async (request, response) => {
+      try {
+        response.json(
+          await saveBrowserImage(
+            request.orbitConfig,
+            request.get("X-Orbit-Image-Id"),
+            request.body,
+          ),
+        );
+      } catch (error) {
+        response
+          .status(400)
+          .json({ error: error.message || "Could not save this image." });
+      }
+    },
+  );
+  app.get("/api/images/:filename", async (request, response) => {
+    try {
+      const data = await readGeneratedImage(
+        request.orbitConfig,
+        request.params.filename,
+      );
+      response.set({
+        "Content-Type": "image/png",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "X-Content-Type-Options": "nosniff",
+      });
+      if (request.query.download === "1")
+        response.set(
+          "Content-Disposition",
+          `attachment; filename="orbit-${request.params.filename}"`,
+        );
+      response.send(data);
+    } catch {
+      response
+        .status(404)
+        .json({ error: "This generated image is no longer available." });
+    }
+  });
   app.get("/api/workspace", async (request, response) => {
     try {
       response.json(

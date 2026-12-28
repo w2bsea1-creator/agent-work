@@ -9,6 +9,7 @@ import {
 } from "./workspace.js";
 import { httpFetch } from "./http.js";
 import { assertFolderWrite, exportFolder, folderPath } from "./folders.js";
+import { generateImage } from "./images.js";
 
 export const workspaceChanges = Symbol("workspaceChanges");
 function withChanges(result, changes) {
@@ -129,6 +130,25 @@ export const definitions = [
         },
       },
       required: ["url"],
+    },
+  },
+  {
+    name: "generate_image",
+    group: "images",
+    description:
+      "Generate an image from a detailed visual description and return a downloadable preview. Use when the user asks for an image, picture, illustration, logo, poster, or artwork; do not claim an AI model was used when the result says offline illustration. No Orbit image quota is applied.",
+    parameters: {
+      type: "object",
+      properties: {
+        prompt: {
+          type: "string",
+          description:
+            "Detailed visual subject, style, colors and composition.",
+        },
+        width: { type: "integer", description: "Optional width in pixels." },
+        height: { type: "integer", description: "Optional height in pixels." },
+      },
+      required: ["prompt"],
     },
   },
 ];
@@ -430,7 +450,13 @@ export async function executeTool(name, args = {}, config, signal) {
   const definition = definitions.find((item) => item.name === name);
   if (!definition) throw new Error(`Unknown tool: ${name}`);
   if (
-    !toolAvailable(definition, config, ["files", "terminal", "web", "github"])
+    !toolAvailable(definition, config, [
+      "files",
+      "terminal",
+      "web",
+      "github",
+      "images",
+    ])
   )
     throw new Error(`${definition.group} is not configured.`);
   const validate = config.folderId
@@ -512,6 +538,14 @@ export async function executeTool(name, args = {}, config, signal) {
       return searchWeb(args, config, signal);
     case "github_get":
       return githubGet(args, config, signal);
+    case "generate_image":
+      return generateImage({
+        prompt: args.prompt,
+        width: args.width,
+        height: args.height,
+        config,
+        signal,
+      });
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

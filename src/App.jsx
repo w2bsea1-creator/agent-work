@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isFolderTextRequest } from "../shared/folder-intent.js";
+import { imageIntent } from "../shared/image-intent.js";
+import {
+  browserImageAvailable,
+  generateBrowserImage,
+} from "./browser-image.js";
+import { saveImage } from "./image-cache.js";
 import {
   Activity,
   ArrowDown,
@@ -14,6 +20,7 @@ import {
   Command,
   FolderOpen,
   Github,
+  ImagePlus,
   ListChecks,
   Menu,
   MessageSquare,
@@ -84,7 +91,41 @@ const defaultTools = [
     description: "Look up public repositories and issues.",
     available: true,
   },
+  {
+    id: "images",
+    name: "Images",
+    description: "Generate and download images directly in chat.",
+    available: true,
+  },
 ];
+
+function progressLabel(progress, language) {
+  if (language === "roman")
+    return (
+      {
+        loading: progress.label?.includes("cached")
+          ? "On-device model cache se load ho raha hai"
+          : "On-device AI download ho raha hai (pehli baar lagbhag 400 MB)",
+        encoding: "Aapka prompt is device par samjha ja raha hai",
+        denoising: "Tasveer aapke device par ban rahi hai",
+        decoding: "Tasveer tayyar ki ja rahi hai",
+        complete: "Tasveer aapke device par tayyar hai",
+      }[progress.phase] || progress.label
+    );
+  if (language === "urdu")
+    return (
+      {
+        loading: progress.label?.includes("cached")
+          ? "ڈیوائس کا ماڈل کیش سے لوڈ ہو رہا ہے"
+          : "ڈیوائس پر AI ڈاؤن لوڈ ہو رہا ہے (پہلی بار تقریباً 400 MB)",
+        encoding: "آپ کا پیغام اسی ڈیوائس پر سمجھا جا رہا ہے",
+        denoising: "تصویر آپ کے ڈیوائس پر بن رہی ہے",
+        decoding: "تصویر تیار کی جا رہی ہے",
+        complete: "تصویر آپ کے ڈیوائس پر تیار ہے",
+      }[progress.phase] || progress.label
+    );
+  return progress.label;
+}
 
 const suggestions = [
   {
@@ -123,6 +164,10 @@ export default function App() {
     provider: "local",
     model: "gpt-4o-mini",
     freeChat: true,
+    imageProvider: "auto",
+    imageAvailable: true,
+    imageBackendConfigured: false,
+    imageFallback: true,
     tools: defaultTools,
     workspace: "workspace",
     workspacePersistent: true,
@@ -172,6 +217,8 @@ export default function App() {
     readStorage("orbit.mode.v2", "agent") === "chat" ? "chat" : "agent",
   );
   const [enabled, setEnabled] = useState(() => {
+    const current = readStorage("orbit.tools.v2", null);
+    if (Array.isArray(current)) return current;
     const saved = readStorage("orbit.tools.v1", [
       "files",
       "terminal",
@@ -179,8 +226,8 @@ export default function App() {
       "github",
     ]);
     return Array.isArray(saved)
-      ? saved
-      : ["files", "terminal", "web", "github"];
+      ? [...new Set([...saved, "images"])]
+      : ["files", "terminal", "web", "github", "images"];
   });
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState([]);
@@ -222,8 +269,8 @@ export default function App() {
       .find((message) => message.role === "assistant" && message.plan?.length)
       ?.plan || [];
   const artifacts = Array.from(
-    new Map(
-      activity
+    new Map([
+      ...activity
         .filter((tool) => tool.result && !tool.error)
         .flatMap((tool) => {
           const paths = [
@@ -235,7 +282,13 @@ export default function App() {
           ];
           return paths.map((path) => [path, { path, name: tool.name }]);
         }),
-    ).values(),
+      ...messages.flatMap((message) =>
+        (message.images || []).map((image) => [
+          image.url,
+          { path: image.url, name: "generate_image", image },
+        ]),
+      ),
+    ]).values(),
   ).reverse();
   const modelLabel =
     config.provider === "anthropic"
@@ -288,7 +341,7 @@ export default function App() {
     saveStorage("orbit.mode.v2", mode);
   }, [mode]);
   useEffect(() => {
-    saveStorage("orbit.tools.v1", enabled);
+    saveStorage("orbit.tools.v2", enabled);
   }, [enabled]);
   useEffect(() => {
     if (searchOpen) searchRef.current?.focus();
@@ -841,6 +894,7 @@ export default function App() {
       role: "assistant",
       content: "",
       tools: [],
+      images: [],
       plan: [],
       approvals: [],
       folderId: selectedFolder?.id || null,
@@ -880,9 +934,24 @@ export default function App() {
       setPanel("work");
     const controller = new AbortController();
     request.current = controller;
+    const mayGenerate =
+      enabled.includes("images") &&
+      !config.imageBackendConfigured &&
+      (imageIntent([
+        ...history.filter(
+          (message) => message.role === "user" || message.content,
+        ),
+        ...(regenerate ? [] : [userMessage]),
+      ]) ||
+        /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو/i.test(
+          value,
+        ));
+    const browserImages = mayGenerate ? await browserImageAvailable() : false;
+    if (controller.signal.aborted) return;
     const body = {
       mode: requestedMode,
       enabledTools: enabled,
+      ...(browserImages ? { browserImages: true } : {}),
       ...(selectedFolder ? { folderId: selectedFolder.id } : {}),
       messages: nextMessages
         .filter(
@@ -914,6 +983,28 @@ export default function App() {
   ) {
     const assistantId = assistantMessage.id;
     let finished = false;
+    let serverError = null;
+    const browserJobs = new Map();
+    const applyTool = (data) =>
+      updateMessage(chatId, assistantId, (message) => ({
+        ...message,
+        tools: (message.tools || []).map((tool) =>
+          tool.id === data.id ? { ...tool, ...data } : tool,
+        ),
+      }));
+    const applyImage = (data) =>
+      updateMessage(chatId, assistantId, (message) => ({
+        ...message,
+        images: [
+          ...(message.images || []).filter((image) => image.id !== data.id),
+          data,
+        ],
+      }));
+    const applyText = (text) =>
+      updateMessage(chatId, assistantId, (message) => ({
+        ...message,
+        content: message.content ? `${message.content}\n\n${text}` : text,
+      }));
     const onEvent = (type, data) => {
       if (type === "plan")
         updateMessage(chatId, assistantId, (message) => ({
@@ -968,6 +1059,40 @@ export default function App() {
           ...message,
           content: message.content + data.text,
         }));
+      if (type === "image_request" && data.id && data.imageId) {
+        const job = { request: data, fallback: null, tool: null };
+        job.promise = generateBrowserImage(data.modelPrompt || data.prompt, {
+          width: data.width,
+          height: data.height,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (!controller.signal.aborted)
+              updateMessage(chatId, assistantId, (message) => ({
+                ...message,
+                imageProgress: {
+                  ...progress,
+                  label: progressLabel(progress, data.language),
+                },
+              }));
+          },
+        }).then(
+          (blob) => ({ blob }),
+          (error) => ({ error }),
+        );
+        browserJobs.set(data.id, job);
+      }
+      if (type === "image" && data.url) {
+        const job =
+          browserJobs.get(data.toolId) ||
+          [...browserJobs.values()].find(
+            (item) => item.tool?.result?.id === data.id,
+          );
+        if (job) {
+          job.fallback = data;
+          return;
+        }
+        applyImage(data);
+      }
       if (type === "tool_start")
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
@@ -977,6 +1102,11 @@ export default function App() {
           ],
         }));
       if (type === "tool_end") {
+        const job = browserJobs.get(data.id);
+        if (job) {
+          job.tool = data;
+          return;
+        }
         const { changes, ...toolData } = data;
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
@@ -1013,6 +1143,11 @@ export default function App() {
         }
       }
       if (type === "error") {
+        if (browserJobs.size && /image|cancelled/i.test(data.message || "")) {
+          serverError = data.message;
+          finished = true;
+          return;
+        }
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
           status: "error",
@@ -1033,13 +1168,103 @@ export default function App() {
         finished = true;
       }
       if (type === "done") {
-        updateMessage(chatId, assistantMessage.id, (message) => ({
-          ...message,
-          status: "done",
-        }));
+        if (!browserJobs.size)
+          updateMessage(chatId, assistantMessage.id, (message) => ({
+            ...message,
+            status: "done",
+          }));
         finished = true;
       }
     };
+    async function settleBrowserImages() {
+      if (!browserJobs.size) return;
+      let failed = false;
+      for (const job of browserJobs.values()) {
+        const outcome = await job.promise;
+        if (controller.signal.aborted) return;
+        const request = job.request;
+        if (outcome.blob instanceof Blob && outcome.blob.type === "image/png") {
+          const filename = `${request.imageId}.png`;
+          const image = {
+            id: request.imageId,
+            filename,
+            url: `/api/images/${filename}`,
+            downloadUrl: `/api/images/${filename}?download=1`,
+            prompt: request.prompt,
+            width: request.width,
+            height: request.height,
+            provider: "browser",
+            kind: "ai",
+            fallback: false,
+            note: "Generated on your device with an AI model.",
+          };
+          await saveImage(image.id, outcome.blob);
+          void fetch("/api/images", {
+            method: "POST",
+            headers: {
+              "Content-Type": "image/png",
+              "X-Orbit-Image-Id": image.id,
+            },
+            body: outcome.blob,
+            signal: controller.signal,
+          }).catch(() => {});
+          applyTool({
+            id: request.id,
+            name: "generate_image",
+            args: { prompt: request.prompt },
+            result: image,
+          });
+          applyImage(image);
+          applyText(request.successText || "Here’s your generated image.");
+        } else if (job.fallback && job.tool?.result) {
+          const fallback = {
+            ...job.fallback,
+            fallback: true,
+            note: "On-device AI was unavailable; an offline illustration was generated instead.",
+          };
+          delete fallback.toolId;
+          applyTool({
+            ...job.tool,
+            result: { ...job.tool.result, fallback: true, note: fallback.note },
+          });
+          applyImage(fallback);
+          applyText(
+            request.fallbackText ||
+              "Here’s your offline illustration. No AI model was used for this image.",
+          );
+        } else {
+          failed = true;
+          const message =
+            job.tool?.error ||
+            serverError ||
+            outcome.error?.message ||
+            "On-device image generation failed.";
+          applyTool({
+            id: request.id,
+            name: "generate_image",
+            args: { prompt: request.prompt },
+            error: message,
+          });
+          applyText(message);
+        }
+        if (request.stepId)
+          updateMessage(chatId, assistantId, (message) => ({
+            ...message,
+            plan: (message.plan || []).map((step) =>
+              step.id === request.stepId &&
+              ["running", "pending"].includes(step.status)
+                ? { ...step, status: failed ? "failed" : "completed" }
+                : step,
+            ),
+          }));
+      }
+      if (!controller.signal.aborted)
+        updateMessage(chatId, assistantId, (message) => ({
+          ...message,
+          status: failed ? "error" : "done",
+          imageProgress: null,
+        }));
+    }
     try {
       try {
         await streamChat(body, { signal: controller.signal, onEvent });
@@ -1058,6 +1283,7 @@ export default function App() {
         );
         await streamChat(body, { signal: controller.signal, onEvent });
       }
+      await settleBrowserImages();
       if (!finished && !controller.signal.aborted)
         updateMessage(chatId, assistantMessage.id, (message) => ({
           ...message,
@@ -1125,6 +1351,14 @@ export default function App() {
       return;
     }
     if (configRequest.current) await configRequest.current.catch(() => {});
+    const browserImages =
+      enabled.includes("images") &&
+      !config.imageBackendConfigured &&
+      /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو/i.test(
+        history.at(-1)?.content || "",
+      )
+        ? await browserImageAvailable()
+        : false;
     const controller = new AbortController();
     request.current = controller;
     setStreaming(true);
@@ -1139,6 +1373,7 @@ export default function App() {
     const body = {
       mode: message.mode || "agent",
       enabledTools: enabled,
+      ...(browserImages ? { browserImages: true } : {}),
       messages: history,
       approval: { id: approval.id, token: approval.token, decision },
       ...(selectedFolder ? { folderId: selectedFolder.id } : {}),
@@ -1231,6 +1466,14 @@ export default function App() {
 
   function openArtifact(path) {
     setPanel("files");
+    if (path.startsWith("/api/images/")) {
+      const image = artifacts.find((item) => item.path === path)?.image;
+      if (image) {
+        setFile({ path: image.filename, image });
+        setFileError("");
+        return;
+      }
+    }
     openFile(path);
   }
 
@@ -1779,6 +2022,20 @@ export default function App() {
                         </IconButton>
                         {plusOpen && (
                           <div className="plus-menu">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInput("Generate an image of ");
+                                setPlusOpen(false);
+                                setTimeout(() => inputRef.current?.focus(), 0);
+                              }}
+                            >
+                              <ImagePlus size={17} />
+                              <span>
+                                Generate an image
+                                <small>Describe what you want to see</small>
+                              </span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => fileRef.current?.click()}

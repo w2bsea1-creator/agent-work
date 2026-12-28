@@ -35,6 +35,45 @@ ANTHROPIC_MODEL=claude-sonnet-5-6
 
 For an OpenAI-compatible provider, use `OPENAI_API_KEY` and `AI_MODEL=gpt-4o-mini` instead. You can also set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` for another OpenAI-compatible provider. A custom `AI_BASE_URL` can work without a key for a local provider such as Ollama; point it at its OpenAI-compatible `/v1` endpoint and set `AI_MODEL` to an installed model. The default OpenAI-compatible URL is `https://api.openai.com/v1`; the default Anthropic URL is `https://api.anthropic.com/v1`. Set `AI_PROVIDER=anthropic` to explicitly select Claude, or `AI_PROVIDER=openai` to select an OpenAI-compatible provider. Credentials are read only on the server; never prefix secrets with `VITE_` or put them in the browser.
 
+## Images
+
+Ask in Chat or Cowork: `Generate an image of a blue cat in space`, `Mujhe aik billi ki tasveer banao`, or `ایک بلی کی تصویر بناؤ`. Images appear inline and can be opened or downloaded as PNG. Follow-ups such as `Make it blue` reuse the last image subject. The Images tool is enabled by default; it can be switched off in Agent Tools. Orbit applies no image quota or content filter and does not require a key for its offline fallback.
+
+By default, a supported browser can run [NanoDiffuser](https://huggingface.co/utkucoban/NanoDiffuser) directly on its GPU through WebGPU (Chrome/Edge with hardware acceleration and `shader-f16` support). The model downloads about 400 MB only when you first request an image; subsequent requests can use the browser cache. It generates 512×512 AI images in one step, and Orbit can resize or crop to your requested dimensions. The model is English-oriented; Orbit translates common Roman Urdu and Urdu image terms locally. Model files come from Hugging Face, but the prompt is processed on your device and is not sent to Hugging Face; the generated PNG is cached in your browser and optionally saved to this Orbit workspace. The model retains its OpenRAIL++ license and use-based terms; Orbit does not add a content filter or promise that a third-party model is unrestricted.
+
+If on-device AI is unsupported, Orbit can try Pollinations’ keyless classic image endpoint (one image per 45 seconds per IP, 768×768 maximum), then creates a clearly labeled, locally rendered procedural illustration if the public service is unavailable. If a supported browser’s on-device model fails, Orbit shows the offline illustration instead. The offline illustration is not a neural model or a photorealistic replacement. For a self-hosted alternative, use ComfyUI or AUTOMATIC1111 below; hardware, hosting, model licenses and local laws still apply. Orbit does not claim a model or GPU is connected unless it is configured or the browser confirms support.
+
+Optional server-side backends (not required for offline images):
+
+```dotenv
+# Automatic by default: on-device AI when supported, public AI, then offline illustration
+# ORBIT_IMAGE_PROVIDER=auto
+
+# Self-hosted ComfyUI; standard SD 1.5 / SDXL checkpoint workflow
+# ORBIT_IMAGE_PROVIDER=comfyui
+# ORBIT_IMAGE_BASE_URL=http://localhost:8188
+# ORBIT_IMAGE_MODEL=sd_xl_base_1.0.safetensors
+
+# AUTOMATIC1111 / Forge WebUI with --api
+# ORBIT_IMAGE_PROVIDER=automatic1111
+# ORBIT_IMAGE_BASE_URL=http://localhost:7860
+
+# OpenAI-compatible image API (requires a key for OpenAI itself)
+# ORBIT_IMAGE_PROVIDER=openai
+# ORBIT_IMAGE_BASE_URL=https://api.openai.com/v1
+# ORBIT_IMAGE_MODEL=gpt-image-1
+# ORBIT_IMAGE_API_KEY=
+
+# Pollinations' authenticated API (optional; the classic endpoint needs no key)
+# ORBIT_IMAGE_PROVIDER=pollinations
+# POLLINATIONS_API_KEY=
+
+# Offline procedural illustrations only; no external image service
+# ORBIT_IMAGE_PROVIDER=offline
+```
+
+For a custom backend, use `ORBIT_IMAGE_API_KEY` if it needs authentication; unrelated OpenAI credentials are not forwarded to ComfyUI. The optional `ORBIT_IMAGE_TIMEOUT` is in milliseconds; `ORBIT_IMAGE_FALLBACK=false` disables the offline fallback when an explicitly configured AI backend fails. Generated files are stored outside selected-folder copies under `generated-images/`; on Vercel they are temporary and isolated per browser, and the UI also caches images in browser IndexedDB when available. Only the current image description (plus an earlier image prompt for a follow-up) is sent to a public image service, never the general chat history or workspace attachments.
+
 ## What works
 
 - English interface, with Cowork selected by default; Chat remains available for conversation. Warm light and dark themes are available.
@@ -45,6 +84,7 @@ For an OpenAI-compatible provider, use `OPENAI_API_KEY` and `AI_MODEL=gpt-4o-min
 - Terminal: `ls`, `pwd`, `git status/diff/log/branch`, `rg`, `npm test`, `npm run build/lint/check`, and `node`/`python` version checks. Commands have a 15-second timeout and no shell operators by default.
 - GitHub: public repository, issue, and pull request lookups. Optional `GITHUB_TOKEN` for higher limits/private access when permitted.
 - Web search: optional Tavily integration. Set `TAVILY_API_KEY` to enable it; it is clearly marked unconfigured otherwise.
+- Images: native Chat/Cowork generation, inline previews, PNG download, contextual follow-ups, and an offline illustration fallback without an Orbit quota.
 - Text attachments up to 100 KB; they are saved to `uploads/` in the workspace.
 - Open a local folder from the browser: supported browsers grant read/write access to the selected folder, and agent text edits sync back. Other browsers can import a copy; download edited files or a ZIP to save them.
 - Local browser chat history, tool toggles, workspace file viewer, and activity panel.
@@ -83,10 +123,12 @@ npm run build
 
 - `GET /api/health` — server health.
 - `GET /api/config` — public provider/tool state; never returns secrets.
+- `GET /api/images/:filename` — preview a generated PNG; append `?download=1` to download it. The filename is opaque and scoped to the browser workspace on Vercel.
+- `POST /api/images` — save an on-device PNG to the Orbit workspace; send `Content-Type: image/png` and `X-Orbit-Image-Id` (a UUID). The PNG is limited to 8 MB and 64–4096 pixels per side; browser caching still works when the upload is unavailable.
 - `GET /api/workspace` — workspace file listing.
 - `GET /api/workspace/file?path=README.md` — read a workspace file.
 - `POST /api/workspace/file` — save a text attachment (`{ "path": "name.txt", "content": "..." }`).
 - `POST /api/workspace/import` — create or replace a selected-folder working copy. Send `X-Orbit-Folder` (a UUID) and `{ "files": [{ "path": "src/index.js", "content": "..." }], "reset": true }`; subsequent chunks can use `reset: false`.
 - `GET /api/workspace/import` — check whether a selected-folder copy is available; `DELETE /api/workspace/import` clears it.
 - `GET /api/workspace/export` — export the selected working copy as text files; requires `X-Orbit-Folder`.
-- `POST /api/chat` — SSE response with `start`, `plan`, `step`, `token`, `tool_start`, `tool_end`, `approval_request`, `approval_result`, `paused`, `done`, and `error` events. Send `{ "mode": "agent", "enabledTools": ["files", "terminal"], "messages": [{ "role": "user", "content": "List files" }] }`. The optional `X-Orbit-Folder` header (or `folderId` body field) scopes workspace tools to the selected copy. A paused request closes without `done`; to resume, send the same messages and scope plus `{ "approval": { "id": "…", "token": "…", "decision": "approve" } }` (or `deny`) with the same browser cookie.
+- `POST /api/chat` — SSE response with `start`, `plan`, `step`, `token`, `tool_start`, `tool_end`, `image_request`, `image`, `approval_request`, `approval_result`, `paused`, `done`, and `error` events. Send `{ "mode": "agent", "enabledTools": ["files", "terminal"], "messages": [{ "role": "user", "content": "List files" }] }`. The optional `browserImages: true` flag offers on-device image generation when supported; `image_request` hands the prompt to the browser, which can render locally and fall back to the bundled offline illustration. The optional `X-Orbit-Folder` header (or `folderId` body field) scopes workspace tools to the selected copy. A paused request closes without `done`; to resume, send the same messages and scope plus `{ "approval": { "id": "…", "token": "…", "decision": "approve" } }` (or `deny`) with the same browser cookie.

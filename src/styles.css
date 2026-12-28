@@ -367,6 +367,9 @@ button {
 .tool-github {
   color: #c1c4cf;
 }
+.tool-images {
+  color: #f3a4bb;
+}
 .tool-copy {
   min-width: 0;
   flex: 1;
@@ -1536,6 +1539,114 @@ button {
   margin: 8px 0 0 36px;
   color: #85d3ad;
   font-size: 10px;
+}
+.image-progress {
+  display: grid;
+  gap: 7px;
+  max-width: 420px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 11px;
+}
+.image-progress > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.image-progress > div span {
+  flex: 1;
+}
+.image-progress > div small {
+  color: var(--orange);
+  font-variant-numeric: tabular-nums;
+}
+.image-progress progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--orange);
+}
+.message-images {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.generated-image {
+  width: 100%;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.generated-image-frame {
+  width: 100%;
+  display: grid;
+  place-items: center;
+  background: #151b2b;
+  overflow: hidden;
+}
+.generated-image-frame > a,
+.generated-image-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.generated-image-frame img {
+  object-fit: contain;
+}
+.generated-image-state {
+  min-height: 110px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  color: #b8c4df;
+  font-size: 12px;
+  text-align: center;
+  padding: 12px;
+}
+.generated-image figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  color: var(--text);
+}
+.generated-image figcaption > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.generated-image figcaption strong {
+  font-size: 11px;
+  font-weight: 650;
+}
+.generated-image figcaption small {
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.generated-image figcaption > a {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: var(--orange);
+  text-decoration: none;
+  font-size: 10px;
+  font-weight: 650;
+}
+.generated-image figcaption > a:hover {
+  color: var(--orange-bright);
+  text-decoration: underline;
+}
+.file-preview .generated-image {
+  margin-top: 10px;
 }
 .message-actions {
   display: flex;

@@ -13,7 +13,7 @@ const avengersEndgame = "https://www.marvel.com/movies/avengers-endgame";
 const avengersSecretWars = "https://www.marvel.com/movies/avengers-secret-wars";
 
 const romanWords =
-  /\b(?:yr|yar|mujhe|mujhay|muje|mujh|btao?|batao?|batado|bataye|batayen|bare|baare|baray|baaray|kya|kia|kaun|kahan|kab|hai|hy|mai|salam|salaam|assalamualaikum|shukriya|acha|achha|aur|isko|iske|uske|yeh|ye|nahi|nahin)\b|\b(?:kya|kaun|kahan|kab)\s+hay\b|\b(?:mein|main)\s+(?:btao?|batao?|batado|bataye|batayen)\b/i;
+  /\b(?:yr|yar|mujhe|mujhay|muje|mujh|btao?|batao?|batado|bataye|batayen|bare|baare|baray|baaray|kya|kia|kaun|kahan|kab|hai|hy|mai|salam|salaam|assalamualaikum|shukriya|acha|achha|aur|isko|iske|uske|yeh|ye|nahi|nahin|banao|bana|banado|tasveer(?:en|ain|on)?|tasvir|taswe(er|ir)|billi|phool|rang|dobara|dubara|dikhao|chahiye|chahie)\b|\b(?:kya|kaun|kahan|kab)\s+hay\b|\b(?:mein|main)\s+(?:btao?|batao?|batado|bataye|batayen)\b/i;
 
 export function responseLanguage(prompt) {
   if (/[\u0600-\u06ff]/.test(prompt)) return "urdu";

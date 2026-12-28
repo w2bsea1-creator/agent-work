@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { executeTool, workspaceChanges } from "./tools.js";
 import { isFolderTextRequest } from "../shared/folder-intent.js";
+import { imageIntent } from "../shared/image-intent.js";
+import { browserHandoff, browserImageRequest, imageSuccess } from "./images.js";
 import {
   curatedKnowledge,
   knowledgeQuery,
@@ -49,6 +51,7 @@ const help = `### What I can do
 - **Files** — list, read, create, edit, and summarize workspace files.
 - **Terminal** — run safe commands and project checks.
 - **GitHub** — look up public repositories, issues, and pull requests.
+- **Images** — generate and download images directly in Chat or Cowork; supported browsers can run AI on-device, and an offline illustration is available if AI is unavailable.
 - **Web search** — search the web when Tavily is configured.
 - **Planning** — break work into steps and show progress as it happens.
 - **Approvals** — ask before overwriting an existing file or running an unrestricted command.
@@ -213,6 +216,7 @@ export async function runLocalAgent({
   continuation,
   approval,
   context,
+  browserImages = false,
 }) {
   const latest = [...messages]
     .reverse()
@@ -225,6 +229,7 @@ export async function runLocalAgent({
   let index = 0;
   let tracker;
   let decisionUsed = false;
+  let browserImage = false;
   const call = async (name, args) => {
     let action;
     try {
@@ -261,9 +266,26 @@ export async function runLocalAgent({
       }
     }
     const id = `local-${randomUUID()}`;
+    const handoff =
+      name === "generate_image" && browserHandoff(config, browserImages);
     emit("tool_start", { id, name, args });
+    if (handoff)
+      emit(
+        "image_request",
+        browserImageRequest(
+          id,
+          args,
+          responseLanguage(prompt),
+          tracker?.steps[index]?.id,
+        ),
+      );
     try {
-      const result = await executeTool(name, args, config, signal);
+      const result = await executeTool(
+        name,
+        args,
+        handoff ? { ...config, imageProvider: "offline" } : config,
+        signal,
+      );
       emit("tool_end", {
         id,
         name,
@@ -273,6 +295,8 @@ export async function runLocalAgent({
           ? { changes: result[workspaceChanges] }
           : {}),
       });
+      if (name === "generate_image" && result?.url)
+        emit("image", handoff ? { ...result, toolId: id } : result);
       return result;
     } catch (error) {
       emit("tool_end", { id, name, args, error: error.message });
@@ -370,11 +394,26 @@ export async function runLocalAgent({
     index += 1
   ) {
     const task = tasks[index];
+    browserImage = false;
     if (completed > 0) text("\n\n");
     tracker.start(index);
     const before = completed;
     try {
       if (signal?.aborted) throw new Error("Request cancelled.");
+      const image = imageIntent([{ role: "user", content: task }]);
+      if (image && !image.needsSubject) {
+        if (!available("images")) {
+          text(
+            "The Images tool is disabled. Enable it in Agent Tools to generate images.",
+          );
+          continue;
+        }
+        browserImage = browserHandoff(config, browserImages);
+        const result = await call("generate_image", { prompt: image.prompt });
+        if (!browserImage) text(imageSuccess(result, responseLanguage(task)));
+        completed += 1;
+        continue;
+      }
       const path =
         explicitPath(task) ||
         (attached && /attached/i.test(task) ? attached : null);
@@ -790,9 +829,13 @@ export async function runLocalAgent({
       text(`I couldn’t complete that task: ${error.message}`);
       return;
     } finally {
-      if (completed > before && tracker.snapshot()[index]?.status === "running")
+      if (
+        completed > before &&
+        tracker.snapshot()[index]?.status === "running" &&
+        !browserImage
+      )
         tracker.complete(index);
-      if (tracker.snapshot()[index]?.status === "running")
+      if (tracker.snapshot()[index]?.status === "running" && !browserImage)
         tracker.block(index, "This step could not be completed.");
     }
   }

@@ -15,6 +15,7 @@ import {
   FolderOpen,
   Github,
   Globe2,
+  ImagePlus,
   ListChecks,
   LoaderCircle,
   Moon,
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { imageBlob } from "./image-cache.js";
 
 export function LogoMark({ size = 29, className = "" }) {
   return (
@@ -137,6 +139,7 @@ const toolIcons = {
   terminal: Terminal,
   web: Globe2,
   github: Github,
+  images: ImagePlus,
 };
 export const toolIcon = (id) => toolIcons[id] || Activity;
 
@@ -333,6 +336,13 @@ export function ConfigModal({
           Opening a folder sends eligible files only to this Orbit server; a
           configured AI model may receive file contents when requested.
         </p>
+        <p className="config-note">
+          Images are available in Chat and Cowork. Orbit adds no image quota or
+          content filter. Supported browsers can generate on-device AI after a
+          one-time model download of about 400 MB; otherwise Orbit can try a
+          public service or show a clearly labeled offline illustration. Public
+          providers and model licenses may have their own terms.
+        </p>
         {config?.workspacePersistent === false && (
           <p className="config-note">
             This published workspace is isolated per browser and temporary.
@@ -354,6 +364,7 @@ export function ConfigModal({
 }
 
 function summarizeTool(tool) {
+  if (tool.args?.prompt) return tool.args.prompt;
   if (tool.args?.path) return tool.args.path;
   if (tool.args?.command) return tool.args.command;
   if (tool.args?.query) return tool.args.query;
@@ -363,13 +374,16 @@ function summarizeTool(tool) {
 
 function ToolCard({ tool, compact = false }) {
   const [open, setOpen] = useState(false);
-  const icon = tool.name?.includes("file")
-    ? FileText
-    : tool.name === "run_command"
-      ? Terminal
-      : tool.name === "github_get"
-        ? Github
-        : Globe2;
+  const icon =
+    tool.name === "generate_image"
+      ? ImagePlus
+      : tool.name?.includes("file")
+        ? FileText
+        : tool.name === "run_command"
+          ? Terminal
+          : tool.name === "github_get"
+            ? Github
+            : Globe2;
   const Icon = icon;
   return (
     <div className={`tool-card ${tool.error ? "tool-error" : ""}`}>
@@ -567,6 +581,98 @@ function ApprovalCard({ approval, onDecision, disabled }) {
   );
 }
 
+function GeneratedImage({ image }) {
+  const [source, setSource] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectURL;
+    setSource("");
+    setError("");
+    imageBlob(image, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectURL = URL.createObjectURL(blob);
+        setSource(objectURL);
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted)
+          setError(failure.message || "The image could not be loaded.");
+      });
+    return () => {
+      controller.abort();
+      if (objectURL) URL.revokeObjectURL(objectURL);
+    };
+  }, [image.id, image.url]);
+  const name = image.filename || `orbit-${image.id}.png`;
+  return (
+    <figure
+      className="generated-image"
+      aria-label="Generated image"
+      style={{ maxWidth: image.width < image.height ? 390 : 520 }}
+    >
+      <div
+        className="generated-image-frame"
+        style={{ aspectRatio: `${image.width || 1} / ${image.height || 1}` }}
+      >
+        {source ? (
+          <a
+            href={source}
+            target="_blank"
+            rel="noreferrer noopener"
+            aria-label="Open generated image"
+          >
+            <img
+              src={source}
+              alt={image.prompt || "Generated image"}
+              width={image.width}
+              height={image.height}
+            />
+          </a>
+        ) : error ? (
+          <div className="generated-image-state">
+            <CircleHelp size={22} />
+            <span>{error}</span>
+          </div>
+        ) : (
+          <div className="generated-image-state" role="status">
+            <LoaderCircle size={22} className="spin" />
+            <span>Loading image…</span>
+          </div>
+        )}
+      </div>
+      <figcaption>
+        <div>
+          <strong>
+            {image.kind === "illustration"
+              ? "Offline illustration"
+              : "AI image"}
+          </strong>
+          <small>
+            {image.width} × {image.height} · PNG
+            {image.provider === "browser"
+              ? " · On-device AI"
+              : image.fallback
+                ? image.note?.startsWith("On-device")
+                  ? " · On-device AI unavailable"
+                  : " · AI service unavailable"
+                : ""}
+          </small>
+        </div>
+        <a
+          href={source || image.downloadUrl || image.url}
+          download={name}
+          aria-label="Download generated image"
+          title="Download image"
+        >
+          <Download size={18} />
+          <span>Download</span>
+        </a>
+      </figcaption>
+    </figure>
+  );
+}
+
 export function Message({
   message,
   onCopy,
@@ -624,11 +730,13 @@ export function Message({
             ))}
           </div>
         )}
-        {message.tools?.length > 0 && (
+        {message.tools?.some((tool) => tool.name !== "generate_image") && (
           <div className="message-tools">
-            {message.tools.map((tool) => (
-              <ToolCard key={tool.id} tool={tool} compact />
-            ))}
+            {message.tools
+              .filter((tool) => tool.name !== "generate_image")
+              .map((tool) => (
+                <ToolCard key={tool.id} tool={tool} compact />
+              ))}
           </div>
         )}
         {user ? (
@@ -648,9 +756,36 @@ export function Message({
           </div>
         ) : message.status === "streaming" ? (
           <div className="thinking-text">
-            Thinking<span>…</span>
+            {message.tools?.some(
+              (tool) =>
+                tool.name === "generate_image" && !tool.result && !tool.error,
+            )
+              ? "Creating your image"
+              : "Thinking"}
+            <span>…</span>
           </div>
         ) : null}
+        {!user && message.status === "streaming" && message.imageProgress && (
+          <div className="image-progress" role="status" aria-live="polite">
+            <div>
+              <LoaderCircle size={17} className="spin" />
+              <span>{message.imageProgress.label}</span>
+              <small>{message.imageProgress.percent}%</small>
+            </div>
+            <progress
+              max="100"
+              value={message.imageProgress.percent || 0}
+              aria-label="On-device image generation progress"
+            />
+          </div>
+        )}
+        {!user && message.images?.length > 0 && (
+          <div className="message-images">
+            {message.images.map((image) => (
+              <GeneratedImage key={image.id} image={image} />
+            ))}
+          </div>
+        )}
         {!user && ["done", "error"].includes(message.status) && (
           <div className="message-actions">
             <IconButton
@@ -775,8 +910,14 @@ export function Drawer({
                     key={artifact.path}
                     onClick={() => onArtifact?.(artifact.path)}
                   >
-                    <FileText size={17} />
-                    <span>{artifact.path}</span>
+                    {artifact.image ? (
+                      <ImagePlus size={17} />
+                    ) : (
+                      <FileText size={17} />
+                    )}
+                    <span>
+                      {artifact.image ? artifact.image.filename : artifact.path}
+                    </span>
                     <ChevronRight size={14} />
                   </button>
                 ))}
@@ -1017,16 +1158,22 @@ export function Drawer({
           {file ? (
             <div className="file-preview">
               <div>
-                <FileText size={16} />
+                {file.image ? <ImagePlus size={16} /> : <FileText size={16} />}
                 <strong>{file.path}</strong>
-                <IconButton
-                  label="Download file"
-                  onClick={() => onDownloadFile(file)}
-                >
-                  <Download size={16} />
-                </IconButton>
+                {!file.image && (
+                  <IconButton
+                    label="Download file"
+                    onClick={() => onDownloadFile(file)}
+                  >
+                    <Download size={16} />
+                  </IconButton>
+                )}
               </div>
-              <pre>{file.content || "(empty file)"}</pre>
+              {file.image ? (
+                <GeneratedImage image={file.image} />
+              ) : (
+                <pre>{file.content || "(empty file)"}</pre>
+              )}
             </div>
           ) : fileError ? (
             <div className="drawer-empty">

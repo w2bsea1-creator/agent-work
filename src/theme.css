@@ -122,6 +122,9 @@
 :root:not([data-theme="dark"]) .tool-github {
   color: #6f675d;
 }
+:root:not([data-theme="dark"]) .tool-images {
+  color: #ad6380;
+}
 :root:not([data-theme="dark"]) .switch {
   background: #d6cec2;
 }
