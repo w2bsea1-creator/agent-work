@@ -20,7 +20,7 @@ npm start
 
 ## Local agent and optional AI model
 
-No credentials are required for the local agent. It runs real file, terminal, and GitHub tools, supports multi-step English instructions, and can inspect a project or create a starter website or project plan. It shows an ordered plan and live step progress in chat and asks for approval before overwriting an existing file or running an unrestricted shell command. It is a task agent, not a general-purpose language model. Connect your own Claude API key or an OpenAI-compatible model for open-ended AI conversations and more complex reasoning. Orbit is independently built and is not affiliated with Anthropic.
+No credentials are required for the local agent. It runs real file, terminal, and GitHub tools, supports multi-step English instructions, and can inspect a project or create a starter website or project plan. It shows an ordered plan and live step progress in chat and asks for approval before overwriting an existing file or running an unrestricted shell command. Chat also answers a small set of source-backed topics, including Avengers: Doomsday, and can look up public factual questions on Wikipedia when Web search is enabled; only the extracted topic, not the full prompt, is sent. It is not a general-purpose language model. Connect your own Claude API key or an OpenAI-compatible model for open-ended AI conversations and more complex reasoning. Orbit is independently built and is not affiliated with Anthropic.
 
 ```bash
 cp .env.example .env

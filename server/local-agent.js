@@ -2,6 +2,13 @@ import { randomUUID } from "node:crypto";
 import { executeTool, workspaceChanges } from "./tools.js";
 import { isFolderTextRequest } from "../shared/folder-intent.js";
 import {
+  curatedKnowledge,
+  knowledgeQuery,
+  referenceAnswer,
+  responseLanguage,
+  unavailableKnowledge,
+} from "./knowledge.js";
+import {
   conversational,
   PlanTracker,
   planTasks,
@@ -281,6 +288,18 @@ export async function runLocalAgent({
     return text(help);
   const calculation = arithmetic(mainPrompt);
   if (calculation) return text(calculation);
+  const known = curatedKnowledge(mainPrompt, messages);
+  if (known) return text(known);
+  if (knowledgeQuery(mainPrompt)) {
+    if (available("web")) {
+      const reference = await referenceAnswer(mainPrompt, {
+        signal,
+        fetcher: config.referenceFetch,
+      });
+      if (reference) return text(reference);
+    }
+    return text(unavailableKnowledge(mainPrompt));
+  }
 
   const tasks = splitTasks(mainPrompt).filter(Boolean);
   if (!tasks.length && attached) tasks.push("read the attached file");
@@ -293,9 +312,15 @@ export async function runLocalAgent({
       )
     )
       return text(
-        "Switch to **Agent** mode to run workspace tasks and tools. I can still help with simple questions and planning in Chat mode.",
+        responseLanguage(mainPrompt) === "roman"
+          ? "Workspace tasks aur tools chalane ke liye **Cowork** mode select karein. Chat mein main simple sawalon aur planning mein madad kar sakta hoon."
+          : "Switch to **Cowork** mode to run workspace tasks and tools. I can still help with simple questions and planning in Chat mode.",
       );
-    return text(generic);
+    return text(
+      responseLanguage(mainPrompt) === "roman"
+        ? "Main abhi local agent hoon; files aur workspace tasks chala sakta hoon. Open-ended AI jawab ke liye Settings mein Claude ya koi aur model configure karein."
+        : generic,
+    );
   }
 
   tracker = new PlanTracker(
