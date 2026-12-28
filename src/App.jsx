@@ -6,6 +6,7 @@ import {
   generateBrowserImage,
 } from "./browser-image.js";
 import { saveImage } from "./image-cache.js";
+import { nextConversation, removeConversation } from "./chat-history.js";
 import {
   Activity,
   ArrowDown,
@@ -25,6 +26,7 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  MoreHorizontal,
   PanelRight,
   Paperclip,
   Plus,
@@ -62,6 +64,7 @@ import {
   IconButton,
   LogoMark,
   Message,
+  RecentChatMenu,
   ToolRow,
 } from "./components.jsx";
 
@@ -237,6 +240,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [chatMenu, setChatMenu] = useState(null);
   const [configOpen, setConfigOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
   const [toast, setToast] = useState("");
@@ -317,6 +321,7 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), 3200);
   }, []);
   const closeConfig = useCallback(() => setConfigOpen(false), []);
+  const closeChatMenu = useCallback(() => setChatMenu(null), []);
 
   useEffect(() => {
     configRequest.current = api("/api/config");
@@ -339,7 +344,11 @@ export default function App() {
   }, [conversations]);
   useEffect(() => {
     saveStorage("orbit.mode.v2", mode);
+    setChatMenu(null);
   }, [mode]);
+  useEffect(() => {
+    setChatMenu(null);
+  }, [query]);
   useEffect(() => {
     saveStorage("orbit.tools.v2", enabled);
   }, [enabled]);
@@ -804,11 +813,13 @@ export default function App() {
     setSidebarOpen(false);
     setScrollAway(false);
     setPlusOpen(false);
+    closeChatMenu();
     setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   function selectChat(id) {
     stop();
+    closeChatMenu();
     const previousMode = conversations
       .find((chat) => chat.id === id)
       ?.messages.findLast((message) => message.mode)?.mode;
@@ -819,6 +830,32 @@ export default function App() {
     setPanel(null);
     setSidebarOpen(false);
     setScrollAway(false);
+  }
+
+  function deleteChat(id) {
+    if (!conversations.some((chat) => chat.id === id)) return closeChatMenu();
+    const next = nextConversation(filteredChats, id);
+    if (activeId === id) {
+      stop();
+      setActiveId(null);
+      setInput("");
+      setAttachments([]);
+      setPanel(null);
+      setScrollAway(false);
+      setPlusOpen(false);
+    }
+    setConversations((old) => removeConversation(old, id));
+    closeChatMenu();
+    notify("Chat deleted.");
+    requestAnimationFrame(() => {
+      const row = [...document.querySelectorAll(".recent-row")].find(
+        (item) => item.dataset.chatId === next?.id,
+      );
+      (
+        row?.querySelector(".recent-menu-trigger") ||
+        document.querySelector(".new-chat")
+      )?.focus();
+    });
   }
 
   function changeMode(value) {
@@ -1483,7 +1520,9 @@ export default function App() {
   }
 
   const filteredChats = conversations.filter((chat) =>
-    chat.title.toLowerCase().includes(query.toLowerCase()),
+    String(chat.title || "")
+      .toLowerCase()
+      .includes(query.toLowerCase()),
   );
   const hasMessages = messages.length > 0;
   const toastIsError =
@@ -1656,16 +1695,49 @@ export default function App() {
           {filteredChats.length ? (
             <div className="recent-list">
               {filteredChats.map((chat) => (
-                <button
-                  className={`recent-item ${activeId === chat.id ? "selected" : ""}`}
+                <div
+                  className={`recent-row ${chatMenu?.id === chat.id ? "menu-open" : ""}`}
+                  data-chat-id={chat.id}
                   key={chat.id}
-                  type="button"
-                  onClick={() => selectChat(chat.id)}
-                  title={chat.title}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    const anchor = event.currentTarget.querySelector(
+                      ".recent-menu-trigger",
+                    );
+                    if (anchor) setChatMenu({ id: chat.id, anchor });
+                  }}
                 >
-                  <MessageSquare size={16} />
-                  <span>{chat.title}</span>
-                </button>
+                  <button
+                    className={`recent-item ${activeId === chat.id ? "selected" : ""}`}
+                    type="button"
+                    onClick={() => selectChat(chat.id)}
+                    title={chat.title || "New chat"}
+                  >
+                    <MessageSquare size={16} />
+                    <span>{chat.title || "New chat"}</span>
+                  </button>
+                  <button
+                    className="recent-menu-trigger"
+                    type="button"
+                    aria-label={`Options for ${chat.title || "New chat"}`}
+                    aria-haspopup="menu"
+                    aria-expanded={chatMenu?.id === chat.id}
+                    aria-controls={
+                      chatMenu?.id === chat.id ? "recent-chat-menu" : undefined
+                    }
+                    title="Chat options"
+                    onClick={(event) => {
+                      const anchor = event.currentTarget;
+                      setChatMenu((current) =>
+                        current?.id === chat.id
+                          ? null
+                          : { id: chat.id, anchor },
+                      );
+                    }}
+                  >
+                    <MoreHorizontal size={17} />
+                  </button>
+                </div>
               ))}
             </div>
           ) : (
@@ -1730,6 +1802,13 @@ export default function App() {
           </button>
         </div>
       </aside>
+      {chatMenu && (
+        <RecentChatMenu
+          anchor={chatMenu.anchor}
+          onClose={closeChatMenu}
+          onDelete={() => deleteChat(chatMenu.id)}
+        />
+      )}
 
       <main className="main-shell">
         <header className="topbar">

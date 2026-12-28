@@ -293,14 +293,24 @@ button {
   border-radius: 4px;
 }
 .recent-group {
+  display: flex;
+  flex-direction: column;
   min-height: 69px;
   max-height: 164px;
-  overflow: hidden;
   flex-shrink: 1;
 }
+.recent-group > .nav-label {
+  flex-shrink: 0;
+}
 .recent-list {
+  min-height: 0;
   overflow: auto;
   max-height: 126px;
+  scrollbar-width: thin;
+}
+.recent-row {
+  position: relative;
+  min-width: 0;
 }
 .no-chats {
   color: #666873;
@@ -312,9 +322,9 @@ button {
   height: 32px;
   width: 100%;
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
-  padding: 0 9px;
+  padding: 0 30px 0 9px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -332,12 +342,71 @@ button {
   stroke-width: 1.6;
 }
 .recent-item:hover,
-.recent-item.selected {
+.recent-item.selected,
+.recent-row:hover .recent-item,
+.recent-row.menu-open .recent-item {
   background: #23242b;
   color: #e5e5e9;
 }
+.recent-menu-trigger {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #8d8f9a;
+  opacity: 0.75;
+}
+.recent-menu-trigger:hover,
+.recent-menu-trigger:focus-visible,
+.recent-row.menu-open .recent-menu-trigger {
+  background: #34353f;
+  color: #f1f1f3;
+  opacity: 1;
+}
+.recent-chat-menu {
+  position: fixed;
+  z-index: 55;
+  width: 154px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border: 1px solid #373943;
+  border-radius: 8px;
+  background: #202128;
+  box-shadow: 0 10px 28px #0006;
+}
+.recent-chat-menu > button {
+  width: 100%;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #ff8d82;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 550;
+}
+.recent-chat-menu > button:hover,
+.recent-chat-menu > button:focus-visible {
+  background: #3b2a2b;
+  color: #ffaba3;
+}
+.recent-chat-menu > button > svg {
+  flex-shrink: 0;
+}
 .tools-group {
   margin-bottom: 14px;
+  flex-shrink: 0;
 }
 .tool-row {
   display: flex;

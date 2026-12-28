@@ -8,7 +8,7 @@
     "start": "node server/index.js --production",
     "build": "vite build",
     "test": "node --test",
-    "check": "node --check server/index.js && node --check server/app.js && node --check server/config.js && node --check server/agent.js && node --check server/model.js && node --check server/knowledge.js && node --check server/free-chat.js && node --check server/images.js && node --check server/image-art.js && node --check server/tools.js && node --check server/workspace.js && node --check server/local-agent.js && node --check server/folders.js && node --check server/planner.js && node --check server/approvals.js && node --check shared/folder-intent.js && node --check shared/image-intent.js && node --check src/browser-image.js && node --check src/image-cache.js && node --check server/http.js && node --check api/index.js"
+    "check": "node --check server/index.js && node --check server/app.js && node --check server/config.js && node --check server/agent.js && node --check server/model.js && node --check server/knowledge.js && node --check server/free-chat.js && node --check server/images.js && node --check server/image-art.js && node --check server/tools.js && node --check server/workspace.js && node --check server/local-agent.js && node --check server/folders.js && node --check server/planner.js && node --check server/approvals.js && node --check shared/folder-intent.js && node --check shared/image-intent.js && node --check src/browser-image.js && node --check src/chat-history.js && node --check src/image-cache.js && node --check server/http.js && node --check api/index.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",

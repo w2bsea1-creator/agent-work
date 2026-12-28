@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { chatMenuPosition } from "./chat-history.js";
 import {
   Activity,
   ArrowRight,
@@ -25,6 +27,7 @@ import {
   ShieldAlert,
   Sun,
   Terminal,
+  Trash2,
   X,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -66,6 +69,86 @@ export function IconButton({ children, label, className = "", ...props }) {
     >
       {children}
     </button>
+  );
+}
+
+export function RecentChatMenu({ anchor, onClose, onDelete }) {
+  const ref = useRef(null);
+  const [position, setPosition] = useState(null);
+
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    const update = () => {
+      if (!anchor.isConnected || !ref.current) return onClose();
+      const rect = anchor.getBoundingClientRect();
+      const list = anchor.closest(".recent-list")?.getBoundingClientRect();
+      if (
+        rect.bottom <= 0 ||
+        rect.top >= window.innerHeight ||
+        (list && (rect.bottom <= list.top || rect.top >= list.bottom))
+      )
+        return onClose();
+      setPosition(
+        chatMenuPosition(
+          rect,
+          { width: ref.current.offsetWidth, height: ref.current.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight },
+        ),
+      );
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [anchor, onClose]);
+
+  useEffect(() => {
+    ref.current?.querySelector("button")?.focus();
+    const pointer = (event) => {
+      if (
+        !ref.current?.contains(event.target) &&
+        !anchor?.contains(event.target)
+      )
+        onClose();
+    };
+    const keyboard = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        anchor?.focus();
+        onClose();
+      }
+    };
+    document.addEventListener("pointerdown", pointer);
+    document.addEventListener("keydown", keyboard, true);
+    return () => {
+      document.removeEventListener("pointerdown", pointer);
+      document.removeEventListener("keydown", keyboard, true);
+    };
+  }, [anchor, onClose]);
+
+  return createPortal(
+    <div
+      className="recent-chat-menu"
+      id="recent-chat-menu"
+      ref={ref}
+      role="menu"
+      aria-label="Chat options"
+      style={
+        position
+          ? { left: position.left, top: position.top }
+          : { left: 0, top: 0, visibility: "hidden" }
+      }
+    >
+      <button type="button" role="menuitem" onClick={onDelete}>
+        <Trash2 size={16} />
+        <span>Delete chat</span>
+      </button>
+    </div>,
+    document.body,
   );
 }
 

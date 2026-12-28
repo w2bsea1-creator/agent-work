@@ -97,9 +97,33 @@
   color: #71695f;
 }
 :root:not([data-theme="dark"]) .recent-item:hover,
-:root:not([data-theme="dark"]) .recent-item.selected {
+:root:not([data-theme="dark"]) .recent-item.selected,
+:root:not([data-theme="dark"]) .recent-row:hover .recent-item,
+:root:not([data-theme="dark"]) .recent-row.menu-open .recent-item {
   background: #e8e3d9;
   color: #332e28;
+}
+:root:not([data-theme="dark"]) .recent-menu-trigger {
+  color: #71695f;
+}
+:root:not([data-theme="dark"]) .recent-menu-trigger:hover,
+:root:not([data-theme="dark"]) .recent-menu-trigger:focus-visible,
+:root:not([data-theme="dark"]) .recent-row.menu-open .recent-menu-trigger {
+  background: #ded4c7;
+  color: #332e28;
+}
+:root:not([data-theme="dark"]) .recent-chat-menu {
+  background: #fffdf9;
+  border-color: #e0d6c8;
+  box-shadow: 0 10px 28px #332e2828;
+}
+:root:not([data-theme="dark"]) .recent-chat-menu > button {
+  color: #b33f37;
+}
+:root:not([data-theme="dark"]) .recent-chat-menu > button:hover,
+:root:not([data-theme="dark"]) .recent-chat-menu > button:focus-visible {
+  background: #f4e1db;
+  color: #94312b;
 }
 :root:not([data-theme="dark"]) .tool-row {
   color: #6f675d;
@@ -1016,9 +1040,32 @@
 :root[data-theme="dark"] .search-trigger:hover,
 :root[data-theme="dark"] .nav-item:hover,
 :root[data-theme="dark"] .recent-item:hover,
-:root[data-theme="dark"] .recent-item.selected {
+:root[data-theme="dark"] .recent-item.selected,
+:root[data-theme="dark"] .recent-row:hover .recent-item,
+:root[data-theme="dark"] .recent-row.menu-open .recent-item {
   background: #332c26;
   color: var(--text);
+}
+:root[data-theme="dark"] .recent-menu-trigger {
+  color: var(--muted);
+}
+:root[data-theme="dark"] .recent-menu-trigger:hover,
+:root[data-theme="dark"] .recent-menu-trigger:focus-visible,
+:root[data-theme="dark"] .recent-row.menu-open .recent-menu-trigger {
+  background: #44372d;
+  color: var(--text);
+}
+:root[data-theme="dark"] .recent-chat-menu {
+  background: #292622;
+  border-color: #443a30;
+}
+:root[data-theme="dark"] .recent-chat-menu > button {
+  color: #f29789;
+}
+:root[data-theme="dark"] .recent-chat-menu > button:hover,
+:root[data-theme="dark"] .recent-chat-menu > button:focus-visible {
+  background: #49302b;
+  color: #ffb4a8;
 }
 :root[data-theme="dark"] .nav-item.nav-active {
   background: #443027;
