@@ -769,10 +769,17 @@ export function imageSuccess(result, language = "english") {
       : "Here’s your generated image.";
 }
 
-export function imageCapability(language = "english") {
+export function imageCapability(language = "english", restriction = false) {
+  if (restriction) {
+    if (language === "urdu")
+      return "Orbit کی طرف سے امیج کوٹہ یا مواد کا فلٹر نہیں ہے، لیکن AI فراہم کنندگان اور ماڈلز کی اپنی حفاظتی پالیسیاں ہوتی ہیں؛ Orbit انہیں بائی پاس نہیں کرتا۔ اس لیے غیر سنسرڈ آؤٹ پٹ کی ضمانت نہیں ہے۔ اگر Chat نے براہ راست انکار کیا تو وہ عمومی چیٹ ماڈل کا جواب ہو سکتا ہے، امیج ٹول کا نہیں۔ «pic bna» اب امیج ٹول کو بھیجا جاتا ہے۔";
+    if (language === "roman")
+      return "Orbit ki taraf se image quota ya content filter nahi hai, lekin AI providers aur models ki apni safety policies hoti hain; Orbit unki policy bypass nahi karta. Is liye uncensored output ki guarantee nahi hai. Agar Chat ne seedha refusal diya, woh general chat model ka jawab ho sakta hai, image tool ka nahi. 'pic bna' ab image tool ko bheja jata hai.";
+    return "Orbit adds no image quota or content filter, but AI providers and models can enforce their own safety policies; Orbit does not bypass them. Uncensored output is therefore not guaranteed. A refusal written directly in Chat may come from the general chat model, not the image tool. The 'pic bna' shorthand now routes to the image tool.";
+  }
   if (language === "urdu")
-    return "جی ہاں، میں تصویر بنا سکتا ہوں۔ عام تصاویر کے لیے حقیقی/فوٹوگرافک انداز پہلے سے منتخب ہے؛ اینیمے یا 3D انداز آپ مانگ سکتے ہیں۔ متحرک GIF بھی بن سکتی ہے۔ Orbit کی جانب سے امیج کوٹہ یا مواد کا فلٹر نہیں ہے۔ معاون براؤزر میں پہلی بار تقریباً 400 MB ڈاؤن لوڈ کے بعد AI اسی ڈیوائس پر چل سکتا ہے۔ اگر AI دستیاب نہ ہو تو آف لائن تصویری مثال بنتی ہے۔ عوامی خدمات اور ماڈل لائسنس کی اپنی شرائط ہو سکتی ہیں۔";
+    return "جی ہاں، میں تصویر بنا سکتا ہوں۔ عام تصاویر کے لیے حقیقی/فوٹوگرافک انداز پہلے سے منتخب ہے؛ اینیمے، 3D انداز یا متحرک GIF بھی مانگ سکتے ہیں۔ Orbit کی جانب سے امیج کوٹہ یا مواد کا فلٹر نہیں ہے، لیکن کسی بھی AI فراہم کنندہ یا ماڈل کے لیے غیر سنسرڈ آؤٹ پٹ کی ضمانت نہیں ہے؛ وہ اپنی پالیسی کے تحت درخواست روک سکتے ہیں؛ Orbit انہیں بائی پاس نہیں کرتا۔ معاون براؤزر میں AI ڈیوائس پر چل سکتا ہے، ورنہ آف لائن تصویری مثال واضح طور پر نشان زد ہوتی ہے۔";
   if (language === "roman")
-    return "Haan, main tasveer bana sakta hoon. Normal tasveer ke liye realistic/photographic style default hai; anime ya 3D style bhi keh sakte hain. Animated GIF bhi ban sakti hai. Orbit ki taraf se koi image quota ya content filter nahi hai. Supported browser mein pehli baar lagbhag 400 MB download ke baad AI isi device par chal sakta hai. AI available na ho to offline illustration ban jati hai. Public services aur model licenses ki apni shartein ho sakti hain.";
-  return "Yes, I can generate images. Realistic/photographic style is the default; you can also request anime, 3D animation style, or an animated GIF. Orbit adds no image quota or content filter. Supported browsers can run AI on-device after a one-time download of about 400 MB; otherwise Orbit can try a public service or create an offline illustration. Public providers and model licenses can have their own terms.";
+    return "Haan, main tasveer bana sakta hoon. Realistic style default hai; anime, 3D style ya animated GIF bhi keh sakte hain. Orbit ki taraf se image quota ya content filter nahi hai, lekin kisi AI provider ya model ke liye uncensored output ki guarantee nahi hai; woh apni policy ke tehat request rok sakte hain; Orbit unki policy bypass nahi karta. Supported browser mein AI device par chal sakta hai; warna offline illustration saaf label hoti hai.";
+  return "Yes, I can generate images. Realistic style is the default; you can also request anime, 3D style or an animated GIF. Orbit adds no image quota or content filter, but it cannot guarantee uncensored output: AI providers and models may reject requests under their own policies; Orbit does not bypass them. Supported browsers can run AI on-device; otherwise an offline illustration is clearly labeled.";
 }

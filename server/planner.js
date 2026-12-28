@@ -50,7 +50,7 @@ export function splitTasks(prompt) {
 
 export function taskLabel(task) {
   if (
-    /\b(?:generate|create|make|draw|paint|design|render|illustrate|animate)\b.*\b(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|animation|gif)\b|\b(?:tasveer|tasvir|photo|animation|gif)\b.*\b(?:banao|bana|banado|banana|banwana)\b|^\s*animate\s+\S/i.test(
+    /\b(?:generate|create|make|draw|paint|design|render|illustrate|animate)\b.*\b(?:image|picture|pic|photo|illustration|artwork|poster|logo|wallpaper|animation|gif)\b|\b(?:tasveer|tasvir|pic|photo|animation|gif)\b.*\b(?:banao|bana|bna|bnao|banado|banana|banwana)\b|^\s*animate\s+\S/i.test(
       task,
     )
   )

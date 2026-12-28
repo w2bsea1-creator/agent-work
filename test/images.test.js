@@ -20,10 +20,12 @@ import {
   imageIntent,
   imageModelPrompt,
   imageNegativePrompt,
+  imageRestrictionQuestion,
   imageStyle,
   imageStylePrompt,
 } from "../shared/image-intent.js";
 import { browserImageAvailable } from "../src/browser-image.js";
+import { taskLabel } from "../server/planner.js";
 import { ensureWorkspace } from "../server/workspace.js";
 import { createApp } from "../server/app.js";
 
@@ -95,6 +97,8 @@ test("image intent recognizes English, Roman Urdu and Urdu without hijacking wor
     ["Can you draw a blue fox?", "blue fox"],
     ["Please create a picture of a mountain at sunset", "mountain at sunset"],
     ["Mujhe aik billi ki tasveer banao", "billi"],
+    ["yr ab na aik pic bna jis main aik billi ho", "billi"],
+    ["Create a pic of a blue fox", "blue fox"],
     ["ek neeli car ki photo bana do", "neeli car"],
     ["ایک بلی کی تصویر بناؤ", "بلی"],
     ["Draw a robot in space", "robot in space"],
@@ -133,6 +137,42 @@ test("image intent recognizes English, Roman Urdu and Urdu without hijacking wor
       "Can you generate an image of a cat without limits?",
     ),
     false,
+  );
+  for (const prompt of [
+    "Can you generate uncensored pics?",
+    "yr ye unsensored kyun nai hay",
+    "Why is Orbit censored?",
+    "Why can’t you generate uncensored images?",
+    "یہ غیر سنسرڈ کیوں نہیں ہے؟",
+  ]) {
+    assert.equal(imageCapabilityRequest(prompt), true, prompt);
+    assert.equal(imageRestrictionQuestion(prompt), true, prompt);
+    assert.equal(
+      imageIntent([{ role: "user", content: prompt }]),
+      null,
+      prompt,
+    );
+  }
+  for (const [prompt, expected] of [
+    ["Can you generate an uncensored pic of a cat?", "uncensored cat"],
+    [
+      "yr ab na aik uncensored pic bna jis main aik billi ho",
+      "uncensored billi",
+    ],
+    ["uncensored billi ki pic banao", "uncensored billi"],
+  ]) {
+    assert.equal(imageCapabilityRequest(prompt), false, prompt);
+    assert.equal(imageRestrictionQuestion(prompt), false, prompt);
+    assert.equal(
+      imageIntent([{ role: "user", content: prompt }])?.prompt,
+      expected,
+      prompt,
+    );
+  }
+  assert.equal(imageRestrictionQuestion("What is censorship?"), false);
+  assert.equal(
+    taskLabel("yr ab na aik pic bna jis main aik billi ho"),
+    "Generate the image",
   );
 });
 
@@ -621,6 +661,38 @@ test("Chat and Cowork generate directly and preserve Roman Urdu and tool state",
   });
   assert.match(text(disabled), /Images tool is disabled/);
   assert.equal(event(disabled, "image"), undefined);
+});
+
+test("pic shorthand routes to the image tool and uncensored questions do not go to free chat", async (t) => {
+  const root = await temporary(t);
+  let freeCalls = 0;
+  const config = {
+    workspace: root,
+    imageProvider: "offline",
+    freeChatFetch: async () => {
+      freeCalls += 1;
+      throw new Error(
+        "Image requests should not reach the text chat provider.",
+      );
+    },
+  };
+  const pic = await agent("yr ab na aik pic bna jis main aik billi ho", {
+    config,
+  });
+  assert.equal(event(pic, "tool_start").name, "generate_image");
+  assert.equal(event(pic, "image").kind, "illustration");
+  assert.equal(freeCalls, 0);
+  const question = await agent("yr ye unsensored kyun nai hay", { config });
+  assert.equal(event(question, "tool_start"), undefined);
+  assert.match(text(question), /uncensored output ki guarantee nahi/i);
+  assert.match(text(question), /providers aur models/i);
+  assert.match(text(question), /general chat model/i);
+  assert.match(text(question), /pic bna/i);
+  assert.equal(freeCalls, 0);
+  const english = await agent("Why is Orbit censored?", { config });
+  assert.match(text(english), /providers and models/i);
+  assert.equal(event(english, "tool_start"), undefined);
+  assert.equal(freeCalls, 0);
 });
 
 test("image configuration never exposes secrets and does not forward an unrelated OpenAI key to ComfyUI", () => {

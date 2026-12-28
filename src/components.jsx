@@ -346,8 +346,8 @@ export function ConfigModal({
           AI animation needs a configured Pollinations secret key. For a key
           obtained separately, set <code>POLLINATIONS_API_KEY</code> in the
           server environment (Vercel Production) and redeploy; do not put it in
-          the browser. Public providers and model licenses may have their own
-          terms.
+          the browser. Providers and model licenses may have their own safety
+          rules; Orbit cannot guarantee uncensored output or bypass them.
         </p>
         {config?.workspacePersistent === false && (
           <p className="config-note">

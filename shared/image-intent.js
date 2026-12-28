@@ -1,17 +1,17 @@
 const stillNoun =
-  /\b(?:images?|pictures?|photos?|photographs?|illustrations?|artworks?|drawings?|paintings?|posters?|logos?|wallpapers?|banners?|icons?|avatars?|graphics?|tasveer(?:en|ain|on|s)?|tasvir(?:en|ain|on|s)?|taswe(er|ir)|tasaveer|tasaveeren)\b|تصویر|تصاویر|فوٹو|نقش|پوسٹر|لوگو/iu;
+  /\b(?:images?|pictures?|pics?|photos?|photographs?|illustrations?|artworks?|drawings?|paintings?|posters?|logos?|wallpapers?|banners?|icons?|avatars?|graphics?|tasveer(?:en|ain|on|s)?|tasvir(?:en|ain|on|s)?|taswe(er|ir)|tasaveer|tasaveeren)\b|تصویر|تصاویر|فوٹو|نقش|پوسٹر|لوگو/iu;
 const motionNoun =
   /\b(?:animations?|animated|gifs?|motion|loops?|harakat|harkat|harkatein|mutaharrik|chalti|hilti)\b|اینیمیشن|انیمیشن|حرکت|متحرک|چلتی|ہلتی/iu;
 const imageNoun = new RegExp(`${stillNoun.source}|${motionNoun.source}`, "iu");
 const action =
   /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|animate|banao|banao|banao|bana|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den|generate karo|draw karo)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/iu;
 const question =
-  /^(?:what|how|why|who|where|when|which|is it|are there|do you|does it|can (?:you|it|i) (?:really|actually)?\s*(?:generate|create|make|draw|produce)\s+(?:an?\s+|any\s+|the\s+)?(?:images?|pictures?|photos?|artwork|illustrations?)\s*[?!.]*$|kya (?:aap|tum|ye|yeh|you)|kya (?:image|tasveer)|kese|kaise|کیسے|کیا)/iu;
+  /^(?:what|how|why|who|where|when|which|is it|are there|do you|does it|can (?:you|it|i) (?:really|actually)?\s*(?:generate|create|make|draw|produce)\s+(?:an?\s+|any\s+|the\s+)?(?:images?|pictures?|pics?|photos?|artwork|illustrations?)\s*[?!.]*$|kya (?:aap|tum|ye|yeh|you)|kya (?:image|pic|tasveer)|kese|kaise|کیسے|کیا)/iu;
 const followup =
-  /\b(?:make (?:it|this|that)|change (?:it|this|that|the)|edit (?:it|this|that|the)|same (?:image|picture|photo|one)|another (?:one|version|variation|image|picture)|(?:a )?(?:new|different) (?:version|variation)|try (?:again|another)|(?:do|make|generate|create) (?:it|one|another) again|again|regenerate|variation|background|foreground|color|colour|palette|style|more|less|add|remove|replace|now (?:make|change|add)|turn (?:it|this|that)|animate|animation|gif|is(?:ko|e|ki|ka|s? ko|s? ki|s? ka)|usko|us (?:ko|ki|ka)|dobara|dubara|phir|ab is|rang|badlo|badal|aur (?:ek|aik)|wapis)\b|اس کو|اس کا|اس کی|دوبارہ|پھر|رنگ|تبدیل|حرکت|متحرک|اینیمیشن|انیمیشن/iu;
+  /\b(?:make (?:it|this|that)|change (?:it|this|that|the)|edit (?:it|this|that|the)|same (?:image|picture|pic|photo|one)|another (?:one|version|variation|image|picture|pic)|(?:a )?(?:new|different) (?:version|variation)|try (?:again|another)|(?:do|make|generate|create) (?:it|one|another) again|again|regenerate|variation|background|foreground|color|colour|palette|style|more|less|add|remove|replace|now (?:make|change|add)|turn (?:it|this|that)|animate|animation|gif|is(?:ko|e|ki|ka|s? ko|s? ki|s? ka)|usko|us (?:ko|ki|ka)|dobara|dubara|phir|ab is|rang|badlo|badal|aur (?:ek|aik)|wapis)\b|اس کو|اس کا|اس کی|دوبارہ|پھر|رنگ|تبدیل|حرکت|متحرک|اینیمیشن|انیمیشن/iu;
 
 const leading =
-  /^(?:(?:please|kindly|hey|hi|hello|can you|could you|would you|will you|i want|i'd like|i would like|i need|help me|now|ab|mujhe|mere liye|mery liye|meri liye|mujhay|aap|plz|pls|meharbani|brah e meharbani)\s+)+/iu;
+  /^(?:(?:please|kindly|hey|hi|hello|yr|yar|can you|could you|would you|will you|i want|i'd like|i would like|i need|help me|now|ab|zara|mujhe|mere liye|mery liye|meri liye|mujhay|aap|plz|pls|meharbani|brah e meharbani)\s+)+/iu;
 const command =
   /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|banao|banao|bana|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/giu;
 
@@ -23,17 +23,20 @@ function cleanPrompt(value) {
       "",
     )
     .replace(leading, "")
+    .replace(/^na\s+(?=(?:aik|ek|ik|pic|image|tasveer)\b)/i, "")
     .replace(
-      /^\s*(?:an?\s+)?(?:image|picture|photo|illustration|artwork|drawing|poster|logo|wallpaper|graphic)\s*:\s*/i,
+      /^\s*(?:an?\s+)?(?:image|picture|pic|photo|illustration|artwork|drawing|poster|logo|wallpaper|graphic)\s*:\s*/i,
       "",
     )
     .replace(command, " ")
     .replace(stillNoun, " ")
+    .replace(/\b(?:jis (?:main|mein)|jismein|jisme|ho jo)\b/gi, " ")
     .replace(
       /\b(?:for me|to me|for us|please|kindly|plz|pls|of|depicting|showing|featuring|that shows|with (?:the )?subject|mere liye|mery liye|meri liye|mujhe|mujhay|me|ek|aik|ik|ki|ka|ke|ki ek|ka ek|ek aisi|aisi|aisa|aap|ab|now|do)\b|ایک|کی|کا|کے|مجھے|میرے لیے|براہ کرم/giu,
       " ",
     )
     .replace(/\b(?:an?|the)\s+(?=\w)/gi, "")
+    .replace(/\s+ho\s*$/i, "")
     .replace(/^\s*(?:an?|the)\s*$/i, "")
     .replace(/^[\s,.:;!?–—-]+|[\s,.:;!?–—-]+$/g, "")
     .replace(/\s+/g, " ")
@@ -392,19 +395,51 @@ export function imageDimensions(prompt) {
   return { width: 768, height: 768 };
 }
 
-export function imageCapabilityRequest(value) {
-  const text = String(value || "").trim();
+const restrictionWord =
+  /\b(?:un[cs]ensor(?:ed|d|ing)?|uncensorship|unfiltered|censored|censorship|no filter|bina filter)\b|غیر\s*سنسر(?:ڈ|شدہ)?|سنسر(?:نگ|شپ|ڈ|شدہ)?/iu;
+const questionCue =
+  /\b(?:why|how|what|is|are|do|does|can|could|would|will|kyun|kyu|kyo|kyon|kion|kya|kia|kaise|kese|hai|hay|nai|nahi|not|isn['’]?t|aren['’]?t)\b|کیوں|کیا|کیسے|نہیں/iu;
+const questionStart =
+  /^(?:(?:yr|yar|hey|hi|hello|please|plz|pls|ab|to|phir)\s+)*(?:why|how|what|is|are|do|does|can|could|would|will|kya|kia|kaise|kese|kyun|kyu|kyo|kyon|kion)\b|^(?:کیوں|کیا|کیسے)/iu;
+
+function specificImageSubject(text) {
   return Boolean(
-    imageNoun.test(text) &&
-      /\b(?:limit(?:s|ed|less)?|unlimited|uncensored|unfiltered|quota|censor(?:ship|ed)?|restriction(?:s)?|can you|do you|are you able|able to|available|what (?:can|do)|kya (?:aap|tum|ye)|bina (?:limit|had)|had|limit na|koi limit|kya (?:image|tasveer))\b|کیا|حد|بغیر/i.test(
+    /\b(?:of|depicting|showing|featuring|with|for)\s+(?:an?\s+|the\s+)?[a-z]{3,}/i.test(
+      text,
+    ) ||
+      /\b(?:jis (?:main|mein|me)|jismein|jisme|jis mai|jismay)\b|\b(?:ki|ka|ke)\s+(?:pic|image|tasveer|photo)\b|جس\s+میں|جسمیں/i.test(
         text,
-      ) &&
-      !/\b(?:of|depicting|showing|featuring|with|for)\s+(?:an?\s+|the\s+)?[a-z]{3,}/i.test(
-        text,
-      ) &&
-      !/\b(?:cat|dog|fox|lion|dragon|robot|flower|mountain|city|forest|beach|car|sunset|astronaut|billi|phool|pahar|samandar|sher|gari)\b/i.test(
+      ) ||
+      /\b(?:cat|dog|fox|lion|dragon|robot|flower|mountain|city|forest|beach|car|sunset|astronaut|billi|phool|pahar|samandar|sher|gari)\b/i.test(
         text,
       ),
+  );
+}
+
+export function imageRestrictionQuestion(value) {
+  const text = String(value || "").trim();
+  if (!restrictionWord.test(text) || specificImageSubject(text)) return false;
+  if (/^(?:un[cs]ensor(?:ed|d|ing)?|censored|censorship)[?!.]*$/i.test(text))
+    return true;
+  return Boolean(
+    questionCue.test(text) &&
+      (imageNoun.test(text) ||
+        /\b(?:ye|yeh|this|it|orbit|you|app|chat|model|service|tool)\b|یہ|اوربٹ/i.test(
+          text,
+        )) &&
+      (questionStart.test(text) || !action.test(text)),
+  );
+}
+
+export function imageCapabilityRequest(value) {
+  const text = String(value || "").trim();
+  if (imageRestrictionQuestion(text)) return true;
+  return Boolean(
+    imageNoun.test(text) &&
+      /\b(?:limit(?:s|ed|less)?|unlimited|un[cs]ensor(?:ed|d|ing)?|unfiltered|quota|censor(?:ship|ed)?|restriction(?:s)?|can you|do you|are you able|able to|available|what (?:can|do)|kya (?:aap|tum|ye)|bina (?:limit|had)|had|limit na|koi limit|kya (?:image|pic|tasveer))\b|کیا|حد|بغیر/i.test(
+        text,
+      ) &&
+      !specificImageSubject(text),
   );
 }
 
@@ -414,7 +449,7 @@ function explicitImage(value) {
       /^(?:(?:please|kindly|now|ab|mujhe|mere liye|plz|pls|can you|could you|would you|will you)\s+)*(?:draw|paint|illustrate|sketch|imagine|render|animate)\s+(?!how\b|why\b|what\b|if\b).{2,}/i.test(
         value,
       ) ||
-      /^\s*(?:an?\s+)?(?:image|picture|photo|illustration|poster|logo|wallpaper|animation|animated gif|gif)\s*:\s*\S/i.test(
+      /^\s*(?:an?\s+)?(?:image|picture|pic|photo|illustration|poster|logo|wallpaper|animation|animated gif|gif)\s*:\s*\S/i.test(
         value,
       ) ||
       /^\s*(?:an?\s+)?(?:animation|animated gif|gif)\s+(?:of|showing|featuring|depicting)\s+\S/i.test(
@@ -424,7 +459,7 @@ function explicitImage(value) {
 }
 
 function pronounImageRequest(value) {
-  return /^(?:(?:please|kindly|now|ab)\s+)*(?:(?:make|change|edit|turn|convert|render|create|generate|animate|draw)\s+)?(?:it|this|that|the (?:image|picture|photo)|same (?:image|picture|photo|one))\b/i.test(
+  return /^(?:(?:please|kindly|now|ab)\s+)*(?:(?:make|change|edit|turn|convert|render|create|generate|animate|draw)\s+)?(?:it|this|that|the (?:image|picture|pic|photo)|same (?:image|picture|pic|photo|one))\b/i.test(
     value,
   );
 }
@@ -433,7 +468,7 @@ function imageModification(value) {
   return value
     .replace(leading, "")
     .replace(
-      /\b(?:please|kindly|plz|pls|now|ab|same (?:image|picture|photo|one)|the (?:image|picture|photo)|this (?:image|picture|photo)|that (?:image|picture|photo))\b/gi,
+      /\b(?:please|kindly|plz|pls|now|ab|same (?:image|picture|pic|photo|one)|the (?:image|picture|pic|photo)|this (?:image|picture|pic|photo)|that (?:image|picture|pic|photo))\b/gi,
       " ",
     )
     .replace(/\s+/g, " ")
@@ -451,15 +486,17 @@ export function imageIntent(messages) {
     /\b(?:website|web site|landing page|project|code|script|component|app)\b/i.test(
       value,
     ) &&
-    !/\b(?:image|picture|photo|logo|poster|artwork)\s+(?:for|of|with)\s+(?:an?\s+|the\s+)?(?:website|web site|landing page|project|app)\b/i.test(
+    !/\b(?:image|picture|pic|photo|logo|poster|artwork)\s+(?:for|of|with)\s+(?:an?\s+|the\s+)?(?:website|web site|landing page|project|app)\b/i.test(
       value,
     )
   )
     return null;
   if (
     /\b(?:file|folder|workspace)\b/i.test(value) &&
-    !/\b(?:image|picture|photo|artwork|logo|poster)\s+file\b/i.test(value) &&
-    !/\b(?:generate|create|draw|make)\s+(?:an?\s+)?(?:image|picture|photo|artwork|logo|poster)\b/i.test(
+    !/\b(?:image|picture|pic|photo|artwork|logo|poster)\s+file\b/i.test(
+      value,
+    ) &&
+    !/\b(?:generate|create|draw|make)\s+(?:an?\s+)?(?:image|picture|pic|photo|artwork|logo|poster)\b/i.test(
       value,
     )
   )

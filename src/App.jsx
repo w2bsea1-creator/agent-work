@@ -944,7 +944,7 @@ export default function App() {
       enabled.includes("images") &&
       !config.imageBackendConfigured &&
       (intent ||
-        /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|animations?|gifs?|animate|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو|اینیمیشن|انیمیشن/i.test(
+        /\b(?:images?|pictures?|pics?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|animations?|gifs?|animate|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو|اینیمیشن|انیمیشن/i.test(
           value,
         )) &&
       imageFormat(intent?.prompt || value) === "png";
@@ -1358,7 +1358,7 @@ export default function App() {
     const browserImages =
       enabled.includes("images") &&
       !config.imageBackendConfigured &&
-      /\b(?:images?|pictures?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|animations?|gifs?|animate|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو|اینیمیشن|انیمیشن/i.test(
+      /\b(?:images?|pictures?|pics?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|animations?|gifs?|animate|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو|اینیمیشن|انیمیشن/i.test(
         history.at(-1)?.content || "",
       ) &&
       imageFormat(history.at(-1)?.content || "") === "png"

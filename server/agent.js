@@ -12,6 +12,7 @@ import {
   imageCapabilityRequest,
   imageFormat,
   imageIntent,
+  imageRestrictionQuestion,
 } from "../shared/image-intent.js";
 import {
   browserHandoff,
@@ -283,7 +284,12 @@ export async function runAgent({
     .find((message) => message.role === "user");
   const language = responseLanguage(latest?.content || "");
   if (imageCapabilityRequest(latest?.content || "")) {
-    emit("token", { text: imageCapability(language) });
+    emit("token", {
+      text: imageCapability(
+        language,
+        imageRestrictionQuestion(latest?.content),
+      ),
+    });
     return;
   }
   const image = imageIntent(messages);
