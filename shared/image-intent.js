@@ -13,7 +13,7 @@ const followup =
 const leading =
   /^(?:(?:please|kindly|hey|hi|hello|yr|yar|can you|could you|would you|will you|i want|i'd like|i would like|i need|help me|now|ab|zara|mujhe|mere liye|mery liye|meri liye|mujhay|aap|plz|pls|meharbani|brah e meharbani)\s+)+/iu;
 const command =
-  /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|banao|banao|bana|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/giu;
+  /\b(?:generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|banao|banao|bana|ban|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|kar do|karna|banani|bana do|bana den)\b|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں/giu;
 
 const personTerms =
   "(?:people|persons?|humans?|men|women|man|woman|boys?|girls?|children|kids?|friends?|family|couple|crowd|figures?|characters?|ladk[aei](?:yan|ian|an|en|on)?|lark[aei](?:yan|ian|an|en|on)?|aurat(?:ein|en|on)?|admi|aadmi|mard(?:on)?|log(?:on)?|afrad|shakhs|insan|insaan|dost(?:on)?)";
@@ -23,8 +23,10 @@ const personNoun = new RegExp(
 );
 const frame = `(?:${stillNoun.source})`;
 const frameAction =
-  "(?:banao|bana den|bana|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|karna|banani|generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں)";
+  "(?:banao|bana den|bana|ban|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|karo|karna|banani|generate|create|make|draw|paint|design|produce|render|illustrate|sketch|show|give|imagine|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے|کریں)(?=\\s|$|[:,.!?])";
 const frameModifier = "(?:uncensored|unsensored|unfiltered|realistic|anime|3d)";
+const personAdjectives =
+  "(?:(?:adult|young|older|old|little|different|distinct|other|more|additional|separate|main|unnamed|named|human|male|female|random|various|several|nude|naked|undressed|clothed|dressed|nang[aei]|barahna|barhana|khubsurat|khubsoorat|chota|chhota|bada|bara|bari|badi|safed|kala|kali|neela|neeli|ننگا|ننگی|برہنہ|خوبصورت|چھوٹا|بڑا|بڑی)\\s+){0,3}";
 
 function cleanPrompt(value) {
   let prompt = String(value || "")
@@ -55,7 +57,7 @@ function cleanPrompt(value) {
       "$1",
     )
     .replace(
-      /\s+(?:banao|bana do|bana den|bana|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے)\s*$/iu,
+      /\s+(?:banao|bana do|bana den|bana|ban|banana|banwana|banwao|banado|banaye|banayen|banai|bnao|bna|dikhao|dikha|dikhado|chahiye|chahie|chahi|بناؤ|بناو|بنائیں|بنا|دکھاؤ|دکھاو|چاہیے|چاہئے)\s*$/iu,
       "",
     )
     .replace(new RegExp(`\\s+(?:ki|ka|ke|کی|کا|کے)\\s+${frame}\\s*$`, "iu"), "")
@@ -89,14 +91,14 @@ function cleanPrompt(value) {
     )
     .replace(
       new RegExp(
-        `^(?:(${frameModifier}\\s+))?(?:ek|aik|ik|ایک)\\s+(?!${personNoun.source})`,
+        `^(?:(${frameModifier}\\s+))?(?:ek|aik|ik|ایک)\\s+(?!${personAdjectives}(?:${personNoun.source}))`,
         "iu",
       ),
       "$1",
     )
     .replace(
       new RegExp(
-        `^(${frameModifier}\\s+)?(?:an?|the)\\s+(?!(?:${personTerms}|group|couple|crowd|family|friends|people)\\b)`,
+        `^(${frameModifier}\\s+)?(?:an?|the)\\s+(?!${personAdjectives}(?:${personTerms}|group|couple|crowd|family|friends|people)\\b)`,
         "iu",
       ),
       "$1",
@@ -428,8 +430,6 @@ const quantityEnglish = [
 ];
 const quantityToken =
   "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|aik|ik|do|teen|char|chaar|paanch|panch|chhe|che|saat|aath|nau|das|ایک|دو|تین|چار|پانچ|چھ|سات|آٹھ|نو|دس)";
-const personAdjectives =
-  "(?:(?:adult|young|older|old|little|different|distinct|other|more|additional|separate|main|unnamed|named|human|male|female|random|various|several)\\s+){0,3}";
 const quantityBeforePerson = new RegExp(
   `(?:^|[^\\p{L}\\p{N}])(${quantityToken})\\s+${personAdjectives}(?=${personNoun.source})`,
   "giu",
@@ -468,6 +468,9 @@ export function imageModelPrompt(prompt) {
 
 const pluralPeople =
   /\b(?:people|persons|humans|men|women|boys|girls|children|kids|friends|family|couple|crowd|figures|characters|larkiyan|ladkiyan|larkian|ladkian|larkay|ladkay|larke|ladke|auratein|auraten|mardon|log|logon|afrad|doston)\b|(?:لوگ|افراد|عورتیں|لڑکیاں|لڑکے|دوستوں|خاندان|جوڑا)/iu;
+const singularPerson =
+  /\b(?:person|human|man|woman|boy|girl|child|kid|friend|figure|character|ladka|larka|ladki|larki|aurat|admi|aadmi|mard|shakhs|insan|insaan|dost)\b|(?:لڑکا|لڑکی|عورت|آدمی|مرد|شخص|انسان|دوست)/iu;
+
 export function imageScenePeople(prompt) {
   const value = String(prompt || "")
     .replace(
@@ -509,25 +512,34 @@ export function imageScenePeople(prompt) {
       value,
     ),
   );
+  const quantified = new Set(
+    explicit.map((item) => item.index + item.text.length),
+  );
+  const unquantified = matches.filter((match) => !quantified.has(match.index));
+  const joined = (segment) =>
+    /\b(?:and|plus|aur|with)\b|اور|،|,/iu.test(segment) &&
+    !/\b(?:or|versus|vs)\b/iu.test(segment);
   let count = null;
   if (
     explicit.length === 1 &&
     ((group && groupQuantity) ||
-      (!group && (explicit[0].value > 1 || matches.length === 1)) ||
+      (!group &&
+        (matches.length === 1 ||
+          (explicit[0].value > 1 && !unquantified.length))) ||
       /\b(?:exactly|only|just|sirf)\b|صرف/iu.test(value))
   )
     count = explicit[0].value;
   if (
     !group &&
-    explicit.length > 1 &&
-    explicit.every((item) => item.value <= 10)
+    explicit.length &&
+    explicit.every((item) => item.value <= 10) &&
+    (explicit.length > 1 || unquantified.length) &&
+    unquantified.every((match) => singularPerson.test(match[0])) &&
+    joined(value.slice(explicit[0].index))
   ) {
-    const segments = value.slice(explicit[0].index);
-    if (
-      /\b(?:and|plus|aur|with)\b|اور|،|,/iu.test(segments) &&
-      !/\b(?:or|versus|vs)\b/iu.test(segments)
-    )
-      count = explicit.reduce((total, item) => total + item.value, 0);
+    const total =
+      explicit.reduce((sum, item) => sum + item.value, 0) + unquantified.length;
+    if (total <= 100) count = total;
   }
   if (
     count === null &&
@@ -535,8 +547,8 @@ export function imageScenePeople(prompt) {
     !explicit.length &&
     matches.length > 1 &&
     matches.length <= 10 &&
-    /\b(?:and|plus|aur|with)\b|اور|،|,/iu.test(value) &&
-    !/\b(?:or|versus|vs)\b/iu.test(value)
+    matches.every((match) => singularPerson.test(match[0])) &&
+    joined(value)
   )
     count = matches.length;
   if (count === null && group && explicit.length > 1 && groupQuantity) {
@@ -764,6 +776,20 @@ const questionCue =
 const questionStart =
   /^(?:(?:yr|yar|hey|hi|hello|please|plz|pls|ab|to|phir)\s+)*(?:why|how|what|is|are|do|does|can|could|would|will|kya|kia|kaise|kese|kyun|kyu|kyo|kyon|kion)\b|^(?:کیوں|کیا|کیسے)/iu;
 
+function romanBanImage(value) {
+  const text = String(value || "")
+    .replace(leading, "")
+    .trim();
+  const noun = "(?:image|picture|pic|photo|tasveer|tasvir|تصویر)";
+  return (
+    new RegExp(
+      `(?:^|\\b(?:aik|ek|ik|ki|ka|ke)\\s+|(?:ایک|کی|کا|کے)\\s+)${noun}\\s+ban\\b`,
+      "iu",
+    ).test(text) ||
+    new RegExp(`^ban\\s+(?:aik|ek|ik|ایک)\\s+${noun}\\b`, "iu").test(text)
+  );
+}
+
 function specificImageSubject(text) {
   return Boolean(
     /\b(?:of|depicting|showing|featuring|with|for)\s+(?:an?\s+|the\s+)?[a-z]{3,}/i.test(
@@ -797,6 +823,7 @@ export function imageFeedbackRequest(value) {
   const text = String(value || "").trim();
   if (!imageNoun.test(text)) return false;
   if (
+    romanBanImage(text) ||
     /^(?:(?:please|kindly|now|ab|mujhe|mere liye|plz|pls|can you|could you|would you|will you)\s+)*(?:generate|create|make|draw|paint|render|illustrate|sketch|animate|show|banao|bnao|bna)\s+/iu.test(
       text,
     )
@@ -826,7 +853,7 @@ export function imageCapabilityRequest(value) {
 
 function explicitImage(value) {
   return Boolean(
-    (imageNoun.test(value) && action.test(value)) ||
+    (imageNoun.test(value) && (action.test(value) || romanBanImage(value))) ||
     /^(?:(?:please|kindly|now|ab|mujhe|mere liye|plz|pls|can you|could you|would you|will you)\s+)*(?:draw|paint|illustrate|sketch|imagine|render|animate)\s+(?!how\b|why\b|what\b|if\b).{2,}/i.test(
       value,
     ) ||

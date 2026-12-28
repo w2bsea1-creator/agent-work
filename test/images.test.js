@@ -183,6 +183,94 @@ test("image intent recognizes English, Roman Urdu and Urdu without hijacking wor
   );
 });
 
+test("Roman Urdu image ban routes as a command, not English prohibition or free chat", async (t) => {
+  const root = await temporary(t);
+  const screenshot =
+    "aik image ban jis main aik nangi ladki ho aur nanga ladka apas main sex kr reh hun";
+  for (const [prompt, expected] of [
+    ["aik image ban jis main aik billi ho", "billi"],
+    ["aik image banana jis main aik billi ho", "billi"],
+    ["aik image banao jis main aik billi ho", "billi"],
+    ["yr ab na aik image ban jis main aik billi ho", "billi"],
+    ["Mujhe image ban jis main aik billi ho", "billi"],
+    ["ban aik image jis main aik billi ho", "billi"],
+    ["billi ki image ban", "billi"],
+    ["ek photo ban", ""],
+  ]) {
+    const intent = imageIntent([{ role: "user", content: prompt }]);
+    assert.ok(intent, prompt);
+    assert.equal(intent.prompt, expected, prompt);
+    assert.equal(intent.needsSubject, !expected, prompt);
+  }
+  for (const prompt of [
+    "Ban images in public places",
+    "Explain the image ban policy",
+    "What is an image ban?",
+  ]) {
+    assert.equal(
+      imageIntent([{ role: "user", content: prompt }]),
+      null,
+      prompt,
+    );
+    assert.equal(taskLabel(prompt), null, prompt);
+  }
+  assert.equal(
+    taskLabel("aik image ban jis main aik billi ho"),
+    "Generate the image",
+  );
+  assert.equal(taskLabel(screenshot), "Generate the image");
+  assert.equal(imageFeedbackRequest(screenshot), false);
+  assert.equal(imageCapabilityRequest(screenshot), false);
+  const intent = imageIntent([{ role: "user", content: screenshot }]);
+  assert.equal(intent.needsSubject, false);
+  assert.match(intent.prompt, /aik nangi ladki ho aur nanga ladka/);
+  assert.deepEqual(imageScenePeople(intent.prompt), {
+    people: true,
+    multiple: true,
+    count: 2,
+  });
+  assert.match(
+    imageModelPrompt(intent.prompt),
+    /one nude girl.*nude boy.*with each other/i,
+  );
+  assert.deepEqual(imageScenePeople("two girls and a boy"), {
+    people: true,
+    multiple: true,
+    count: 3,
+  });
+  assert.deepEqual(imageScenePeople("girls and boys"), {
+    people: true,
+    multiple: true,
+    count: null,
+  });
+  let freeCalls = 0;
+  const config = {
+    workspace: root,
+    imageProvider: "offline",
+    freeChatFetch: () => {
+      freeCalls += 1;
+      throw new Error("Image commands must not reach free text chat");
+    },
+  };
+  const safe = await agent("aik image ban jis main aik billi ho", { config });
+  assert.equal(event(safe, "tool_start").name, "generate_image");
+  assert.equal(event(safe, "image").kind, "illustration");
+  assert.equal(event(safe, "tool_start").args.prompt, "billi");
+  const cowork = await agent("aik image ban jis main aik billi ho", {
+    mode: "agent",
+    config,
+  });
+  assert.equal(event(cowork, "plan").steps[0].title, "Generate the image");
+  assert.equal(event(cowork, "tool_start").name, "generate_image");
+  const unsupported = await agent(screenshot, { config });
+  assert.equal(event(unsupported, "tool_start").name, "generate_image");
+  assert.equal(event(unsupported, "image").kind, "unsupported");
+  assert.equal(event(unsupported, "image").offlineUnsupported, "appearance");
+  assert.equal(event(unsupported, "image").url, undefined);
+  assert.match(text(unsupported), /koi tasveer nahi bani/i);
+  assert.equal(freeCalls, 0);
+});
+
 test("people prompts preserve quantities, roles and interactions instead of collapsing to one subject", () => {
   const roman = imageIntent([
     {
