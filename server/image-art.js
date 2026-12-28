@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { imageModelPrompt, imageScenePeople } from "../shared/image-intent.js";
 
 const palettes = [
   {
@@ -172,7 +173,9 @@ function lastMatch(value, regex) {
 }
 
 function choice(prompt) {
-  let selected = "abstract",
+  const people = imageScenePeople(prompt);
+  if (people.multiple) return "people";
+  let selected = people.people ? "people" : "abstract",
     position = -1;
   for (const [name, regex] of subjects) {
     const index = lastMatch(prompt, regex);
@@ -202,6 +205,63 @@ function choice(prompt) {
     }
   }
   return selected;
+}
+
+export function offlinePeopleSupport(prompt) {
+  const scene = imageScenePeople(prompt);
+  if (!scene.people) return null;
+  if (scene.multiple && scene.count === null)
+    return { supported: false, reason: "count", count: null };
+  const count = scene.count || 1;
+  if (count > 12) return { supported: false, reason: "limit", count };
+  const appearance = String(prompt || "")
+    .replace(
+      /\b(?:no|not|without|avoid|never)\s+(?:(?:being|looking|appearing)\s+)?(?:nude|naked|undressed|topless|bottomless|nanga|nangi|nange|barhana|barahna)\b/giu,
+      "",
+    )
+    .replace(
+      /\b(?:nude|naked|undressed|topless|bottomless|nanga|nangi|nange|barhana|barahna)\s+(?:nahi|nahin|na|mat)\b/giu,
+      "",
+    )
+    .replace(/(?:ننگا|ننگی|برہنہ)\s+(?:نہیں|نہ|مت)/gu, "");
+  if (
+    /\b(?:nude|naked|undressed|topless|bottomless|nanga|nangi|nange|barhana|barahna)\b|(?:ننگا|ننگی|برہنہ)/iu.test(
+      appearance,
+    )
+  )
+    return { supported: false, reason: "appearance", count };
+  const translated = imageModelPrompt(prompt);
+  const pose = /\b(?:holding hands|hand in hand|linked hands)\b/i.test(
+    translated,
+  )
+    ? "holding-hands"
+    : /\b(?:hugging|embracing|hug each other|hugs?)\b/i.test(translated)
+      ? "hugging"
+      : /\b(?:talking|conversation|speaking|chatting|facing each other)\b/i.test(
+            translated,
+          )
+        ? "talking"
+        : /\b(?:dancing|dance)\b/i.test(translated)
+          ? "dancing"
+          : /\b(?:waving|wave|raising (?:a |their )?hands?)\b/i.test(translated)
+            ? "waving"
+            : /\b(?:sitting|seated)\b/i.test(translated)
+              ? "sitting"
+              : /\b(?:walking|strolling)\b/i.test(translated)
+                ? "walking"
+                : "standing";
+  const interaction =
+    /\b(?:interact(?:ing|ion)?|each other|together|with one another|with each other|apas|aapas|aik doosre|ek dusre)\b|آپس|ایک دوسرے/iu.test(
+      prompt,
+    );
+  return {
+    supported: true,
+    reason: null,
+    count,
+    pose,
+    interaction,
+    schematic: true,
+  };
 }
 
 function palette(prompt) {
@@ -304,6 +364,66 @@ function abstract(colors) {
   return `<circle cx="384" cy="421" r="158" fill="none" stroke="${colors.accent}" stroke-width="2" opacity=".6"/><circle cx="384" cy="421" r="127" fill="none" stroke="${colors.secondary}" stroke-width="2" opacity=".65"/><path d="M384 270q101 43 101 151t-101 151q-101-43-101-151t101-151Z" fill="${colors.middle}" stroke="${colors.light}" stroke-width="3"/><path d="M384 298q73 38 73 123t-73 123q-73-38-73-123t73-123Z" fill="none" stroke="${colors.accent}" stroke-width="5"/><path d="M274 421h220m-110-110v220" stroke="${colors.secondary}" stroke-width="2" opacity=".8"/><circle cx="384" cy="421" r="42" fill="${colors.accent}"/><circle cx="384" cy="421" r="23" fill="${colors.light}"/><circle cx="542" cy="421" r="8" fill="${colors.secondary}"/><circle cx="226" cy="421" r="8" fill="${colors.light}"/>`;
 }
 
+function people(colors, { count = 1, pose = "standing" } = {}) {
+  const gap =
+    pose === "hugging" && count <= 2
+      ? 125
+      : count <= 2
+        ? 190
+        : count <= 4
+          ? 145
+          : 100;
+  const scale = count <= 4 ? 1 : count <= 8 ? 0.72 : 0.56;
+  const reach = Math.round(gap / (2 * scale));
+  const columns = count <= 6 ? count : 6;
+  const rows = Math.ceil(count / columns);
+  const rowGap = count <= 6 ? 0 : 210;
+  const centerY = rows > 1 ? 420 : 465;
+  return Array.from({ length: count }, (_, index) => {
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const inRow = Math.min(columns, count - row * columns);
+    const x = 384 + (column - (inRow - 1) / 2) * gap;
+    const y = centerY + (row - (rows - 1) / 2) * rowGap;
+    const color = index % 2 ? colors.secondary : colors.accent;
+    const left =
+      index > 0 && pose === "holding-hands"
+        ? `M-22 2Q-56 23 -${reach} 38`
+        : pose === "dancing" || (pose === "waving" && index === 0)
+          ? "M-22 2Q-53-25-53-64"
+          : pose === "hugging" && index > 0
+            ? "M-22 2Q-68 3-80-10"
+            : "M-22 2Q-48 20-49 62";
+    const right =
+      index < count - 1 && pose === "holding-hands"
+        ? `M22 2Q56 23 ${reach} 38`
+        : pose === "dancing" || (pose === "waving" && index === count - 1)
+          ? "M22 2Q53-25 53-64"
+          : pose === "hugging" && index < count - 1
+            ? "M22 2Q68 3 80-10"
+            : "M22 2Q48 20 49 62";
+    const legs =
+      pose === "sitting"
+        ? "M-14 76v29h-41m69-29v29h41"
+        : pose === "walking"
+          ? "M-13 76l-23 62m49-62 29 62"
+          : pose === "dancing"
+            ? "M-13 76l-29 59m55-59 29 59"
+            : "M-13 76v62m26-62v62";
+    const face =
+      pose === "talking" && count > 1
+        ? index % 2
+          ? "M-8-44h8"
+          : "M8-44H0"
+        : "";
+    const speech =
+      pose === "talking" && count > 1 && index < 2
+        ? `<g data-interaction="talking" transform="translate(${index % 2 ? -48 : 48} -105)"><path d="M-26-15h52q10 0 10 10v14q0 10-10 10H5L-7 29v-10h-19q-10 0-10-10V-5q0-10 10-10Z" fill="${colors.middle}" stroke="${color}" stroke-width="3"/><circle cx="-13" cy="2" r="3" fill="${colors.light}"/><circle cx="0" cy="2" r="3" fill="${colors.light}"/><circle cx="13" cy="2" r="3" fill="${colors.light}"/></g>`
+        : "";
+    return `<g data-person="${index + 1}" transform="translate(${x} ${y}) scale(${scale})"><ellipse cx="0" cy="151" rx="61" ry="13" fill="${colors.background}" opacity=".62"/><path d="${left}${right}" fill="none" stroke="${color}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="${legs}" fill="none" stroke="${color}" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><path d="M-29 2Q0-10 29 2L23 78Q0 87-23 78Z" fill="${colors.middle}" stroke="${color}" stroke-width="4" stroke-linejoin="round"/><circle cx="0" cy="-42" r="28" fill="${colors.middle}" stroke="${colors.light}" stroke-width="4"/><path d="M-10-19Q0-13 10-19" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" opacity=".75"/>${face ? `<path d="${face}" fill="none" stroke="${colors.light}" stroke-width="3" stroke-linecap="round"/>` : ""}${speech}</g>`;
+  }).join("");
+}
+
 function landscape(subject, random, colors) {
   if (subject === "ocean") return ocean(colors);
   if (subject === "city") return city(random, colors);
@@ -324,6 +444,8 @@ export function offlineArtwork(
   const colors = palette(value);
   const random = rng(hash(value));
   const subject = choice(value);
+  const peopleSupport =
+    subject === "people" ? offlinePeopleSupport(value) : null;
   const night =
     /\b(?:night|dark|midnight|space|galaxy|cosmic|moon|stars?|raat|andhera)\b|رات/i.test(
       value,
@@ -333,29 +455,32 @@ export function offlineArtwork(
       value,
     );
   const scene = subject === "space" || sky || night || subject === "astronaut";
-  const main = ["cat", "dog", "fox", "lion"].includes(subject)
-    ? cat(colors, subject)
-    : subject === "flower"
-      ? flower(colors)
-      : subject === "robot" || subject === "astronaut"
-        ? robot(colors, subject === "astronaut")
-        : subject === "car"
-          ? car(colors)
-          : subject === "dragon"
-            ? dragon(colors)
-            : subject === "bird" || subject === "butterfly"
-              ? bird(colors, subject === "butterfly")
-              : [
-                    "mountain",
-                    "ocean",
-                    "forest",
-                    "city",
-                    "space",
-                    "sunset",
-                    "tree",
-                  ].includes(subject)
-                ? landscape(subject, random, colors)
-                : abstract(colors);
+  const main =
+    subject === "people" && peopleSupport?.supported
+      ? people(colors, peopleSupport)
+      : ["cat", "dog", "fox", "lion"].includes(subject)
+        ? cat(colors, subject)
+        : subject === "flower"
+          ? flower(colors)
+          : subject === "robot" || subject === "astronaut"
+            ? robot(colors, subject === "astronaut")
+            : subject === "car"
+              ? car(colors)
+              : subject === "dragon"
+                ? dragon(colors)
+                : subject === "bird" || subject === "butterfly"
+                  ? bird(colors, subject === "butterfly")
+                  : [
+                        "mountain",
+                        "ocean",
+                        "forest",
+                        "city",
+                        "space",
+                        "sunset",
+                        "tree",
+                      ].includes(subject)
+                    ? landscape(subject, random, colors)
+                    : abstract(colors);
   const backdrop = [
     "cat",
     "dog",
@@ -368,6 +493,7 @@ export function offlineArtwork(
     "flower",
     "butterfly",
     "bird",
+    "people",
   ].includes(subject)
     ? /\b(?:ocean|sea|beach|samandar|darya|sahil)\b/i.test(value)
       ? ocean(colors)
@@ -422,7 +548,7 @@ export function offlineArtwork(
           })
           .join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 768 768" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${colors.background}"/><stop offset=".57" stop-color="${colors.middle}"/><stop offset="1" stop-color="${colors.background}"/></linearGradient><radialGradient id="glow"><stop stop-color="${colors.accent}" stop-opacity=".32"/><stop offset="1" stop-color="${colors.accent}" stop-opacity="0"/></radialGradient><radialGradient id="planet" cx=".29" cy=".22"><stop stop-color="${colors.light}"/><stop offset=".36" stop-color="${colors.accent}"/><stop offset=".78" stop-color="${colors.middle}"/><stop offset="1" stop-color="${colors.background}"/></radialGradient></defs><rect width="768" height="768" fill="url(#bg)"/><circle cx="384" cy="385" r="365" fill="url(#glow)"/>${scene ? stars(random, colors, 95) : ""}${isSun ? `<circle cx="${subject === "sunset" ? 384 : 566}" cy="${subject === "sunset" ? 350 : 245}" r="${subject === "sunset" ? 91 : 61}" fill="${colors.secondary}" opacity=".72"/><circle cx="${subject === "sunset" ? 384 : 566}" cy="${subject === "sunset" ? 350 : 245}" r="${subject === "sunset" ? 108 : 77}" fill="none" stroke="${colors.light}" stroke-width="2" opacity=".36"/>` : ""}<path d="M0 688q164-73 302-21t248 7 218-12v106H0Z" fill="${colors.background}" opacity=".43"/>${backdrop}${movingMain}${movingSparkles}${label ? `<text x="384" y="653" text-anchor="middle" fill="${colors.light}" font-family="sans-serif" font-weight="700" font-size="36" letter-spacing="4">${escape(label)}</text>` : ""}</svg>`;
-  return { svg, subject };
+  return { svg, subject, people: peopleSupport };
 }
 
 export async function rasterize(input, { width, height, format = "png" } = {}) {
@@ -467,6 +593,7 @@ export async function renderOffline(prompt, dimensions) {
     width: output.info.width,
     height: output.info.height,
     subject: artwork.subject,
+    people: artwork.people,
   };
 }
 
@@ -485,7 +612,7 @@ export async function renderOfflineAnimation(prompt, dimensions) {
   const frameHeight = Math.max(64, Math.round(target.height * scale));
   const count = 8;
   const frames = [];
-  let subject;
+  let subject, peopleSupport;
   for (let index = 0; index < count; index += 1) {
     const artwork = offlineArtwork(prompt, {
       width: frameWidth,
@@ -493,6 +620,7 @@ export async function renderOfflineAnimation(prompt, dimensions) {
       motion: index / count,
     });
     subject = artwork.subject;
+    peopleSupport = artwork.people;
     frames.push(
       await sharp(Buffer.from(artwork.svg), { limitInputPixels: 64_000_000 })
         .ensureAlpha()
@@ -517,5 +645,6 @@ export async function renderOfflineAnimation(prompt, dimensions) {
     width: output.info.width,
     height: output.info.height,
     subject,
+    people: peopleSupport,
   };
 }

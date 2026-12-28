@@ -19,6 +19,50 @@ const totalBytes = Object.values(assetSizes).reduce(
 let capability;
 let queue = Promise.resolve();
 
+export function browserPromptTokens(
+  tokenizer,
+  prompt,
+  subject = "",
+  limit = 75,
+) {
+  const encode = (value) =>
+    tokenizer.encode(value, { add_special_tokens: false, truncation: false })
+      .ids;
+  const full = encode(prompt);
+  if (full.length <= limit) return full;
+  const value = String(subject || "").trim();
+  const marker = prompt.indexOf("Subject: ");
+  const position = value
+    ? marker >= 0 && prompt.slice(marker + 9).startsWith(value)
+      ? marker + 9
+      : prompt.indexOf(value)
+    : -1;
+  if (position < 0) return full.slice(0, limit);
+  const prefix = prompt.slice(0, position);
+  const prefixTokens = encode(prefix);
+  const words = value.split(/\s+/);
+  const available = limit - prefixTokens.length;
+  if (available < 4) return full.slice(0, limit);
+  const tailBudget = Math.min(20, Math.max(4, Math.floor(available / 3)));
+  const tail = [];
+  while (
+    tail.length < words.length &&
+    encode(words.slice(-tail.length - 1).join(" ")).length <= tailBudget
+  )
+    tail.unshift(words[words.length - tail.length - 1]);
+  const head = [];
+  const tailText = tail.join(" ");
+  for (const word of words.slice(0, words.length - tail.length)) {
+    const candidate = [...head, word].join(" ");
+    const combined = tailText ? `${candidate} ... ${tailText}` : candidate;
+    if (encode(combined).length > available) break;
+    head.push(word);
+  }
+  const compact = [head.join(" "), tailText].filter(Boolean).join(" ... ");
+  const selected = encode(prefix + compact);
+  return selected.length <= limit ? selected : selected.slice(0, limit);
+}
+
 function abortError() {
   return new DOMException(
     "On-device image generation cancelled.",
@@ -306,7 +350,7 @@ async function png(tensor, width, height) {
 
 async function run(
   prompt,
-  { width = 512, height = 512, signal, onProgress } = {},
+  { width = 512, height = 512, signal, onProgress, subjectPrompt = "" } = {},
 ) {
   check(signal);
   const adapter = await navigator.gpu.requestAdapter({
@@ -383,13 +427,7 @@ async function run(
     tokenizerJSON,
     tokenizerConfig,
   );
-  const encoded = tokenizer
-    .encode(prompt, {
-      add_special_tokens: false,
-      truncation: true,
-      max_length: 75,
-    })
-    .ids.slice(0, 75);
+  const encoded = browserPromptTokens(tokenizer, prompt, subjectPrompt);
   const bos = tokenizer.token_to_id(tokenizerConfig.bos_token) ?? 49406;
   const eos = tokenizer.token_to_id(tokenizerConfig.eos_token) ?? 49407;
   const ids = [bos, ...encoded, eos];

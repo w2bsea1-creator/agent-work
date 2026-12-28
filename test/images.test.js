@@ -8,6 +8,7 @@ import { getConfig, publicConfig } from "../server/config.js";
 import { runAgent, validateRequest } from "../server/agent.js";
 import {
   browserHandoff,
+  browserImageRequest,
   generateImage,
   imageProvider,
   readGeneratedImage,
@@ -16,15 +17,21 @@ import {
 import {
   imageCapabilityRequest,
   imageDimensions,
+  imageFeedbackRequest,
   imageFormat,
   imageIntent,
   imageModelPrompt,
   imageNegativePrompt,
   imageRestrictionQuestion,
+  imageScenePeople,
   imageStyle,
   imageStylePrompt,
 } from "../shared/image-intent.js";
-import { browserImageAvailable } from "../src/browser-image.js";
+import {
+  browserImageAvailable,
+  browserPromptTokens,
+} from "../src/browser-image.js";
+import { offlineArtwork, offlinePeopleSupport } from "../server/image-art.js";
 import { taskLabel } from "../server/planner.js";
 import { ensureWorkspace } from "../server/workspace.js";
 import { createApp } from "../server/app.js";
@@ -173,6 +180,300 @@ test("image intent recognizes English, Roman Urdu and Urdu without hijacking wor
   assert.equal(
     taskLabel("yr ab na aik pic bna jis main aik billi ho"),
     "Generate the image",
+  );
+});
+
+test("people prompts preserve quantities, roles and interactions instead of collapsing to one subject", () => {
+  const roman = imageIntent([
+    {
+      role: "user",
+      content:
+        "Mujhe aik tasveer banao jis mein do log hon aur aik ladki nude ho aur woh apas mein baat karein",
+    },
+  ]);
+  assert.equal(
+    roman.prompt,
+    "do log hon aur aik ladki nude ho aur woh apas mein baat karein",
+  );
+  const translated = imageModelPrompt(roman.prompt);
+  assert.match(
+    translated,
+    /two people.*one girl nude.*with each other talking/i,
+  );
+  assert.doesNotMatch(translated, /adult|sexual/i);
+  assert.deepEqual(imageScenePeople(roman.prompt), {
+    people: true,
+    multiple: true,
+    count: null,
+  });
+  assert.equal(
+    imageIntent([{ role: "user", content: "pic bna do log aur aik ladki" }])
+      .prompt,
+    "do log aur aik ladki",
+  );
+  assert.equal(
+    imageIntent([{ role: "user", content: "pic bna do log" }]).prompt,
+    "do log",
+  );
+  assert.equal(
+    imageModelPrompt("do log apas mein baat kar rahe hain"),
+    "two people with each other talking",
+  );
+  assert.equal(
+    imageModelPrompt("aik ladki aur aik larka"),
+    "one girl and one boy",
+  );
+  assert.equal(
+    imageModelPrompt("دو لوگ ایک دوسرے کے ساتھ بات کریں"),
+    "two people with each other talking",
+  );
+  assert.equal(imageModelPrompt("a blue cat"), "a blue cat");
+  assert.equal(
+    imageIntent([{ role: "user", content: "Draw a person holding a photo" }])
+      .prompt,
+    "a person holding a photo",
+  );
+  assert.equal(
+    imageIntent([
+      {
+        role: "user",
+        content:
+          "Generate an image of a group of three friends standing together",
+      },
+    ]).prompt,
+    "a group of three friends standing together",
+  );
+  assert.equal(
+    imageIntent([
+      { role: "user", content: "Draw a girl and a boy talking to each other" },
+    ]).prompt,
+    "a girl and a boy talking to each other",
+  );
+  assert.deepEqual(imageScenePeople("a girl and a boy talking to each other"), {
+    people: true,
+    multiple: true,
+    count: 2,
+  });
+  assert.deepEqual(imageScenePeople("two girls and one boy"), {
+    people: true,
+    multiple: true,
+    count: 3,
+  });
+  assert.deepEqual(imageScenePeople("a group of three friends"), {
+    people: true,
+    multiple: true,
+    count: 3,
+  });
+  assert.deepEqual(imageScenePeople("people and one girl"), {
+    people: true,
+    multiple: true,
+    count: null,
+  });
+  assert.deepEqual(imageScenePeople("one person, no extra people"), {
+    people: true,
+    multiple: false,
+    count: 1,
+  });
+  const followup = imageIntent([
+    { role: "user", content: "Generate an image of two people" },
+    { role: "assistant", content: "Here’s your image." },
+    { role: "user", content: "Make them hold hands" },
+  ]);
+  assert.match(followup.prompt, /two people.*Make them hold hands/i);
+  assert.equal(imageScenePeople(followup.prompt).count, 2);
+});
+
+test("group composition is explicit and placed before token-heavy style details", () => {
+  const prompt = "two people holding hands and talking to each other";
+  const general = imageStylePrompt(prompt);
+  const browser = browserImageRequest("tool", { prompt }).modelPrompt;
+  assert.match(
+    general,
+    /Subject: two people holding hands and talking to each other/,
+  );
+  assert.match(
+    general,
+    /Exactly 2 distinct people.*same scene.*interactions.*no missing or extra people/i,
+  );
+  assert.match(
+    browser,
+    /Photorealistic.*No anime.*Subject: two people holding hands/i,
+  );
+  assert.ok(browser.indexOf("Subject:") < 80);
+  assert.equal(
+    browserImageRequest("tool", { prompt: "do log" }).subjectPrompt,
+    "two people",
+  );
+  assert.match(
+    imageNegativePrompt("realistic", prompt),
+    /missing people.*extra people.*merged people/,
+  );
+  assert.doesNotMatch(
+    imageNegativePrompt("realistic", "a cat"),
+    /missing people/,
+  );
+  assert.match(
+    imageStylePrompt("do log aur aik ladki"),
+    /Show every requested person distinctly/,
+  );
+  assert.doesNotMatch(imageStylePrompt("do log aur aik ladki"), /Exactly 1/);
+  const words = new Map();
+  const tokenizer = {
+    encode: (value) => ({
+      ids: String(value)
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((word) => {
+          if (!words.has(word)) words.set(word, words.size);
+          return words.get(word);
+        }),
+    }),
+  };
+  const longSubject = `two people ${Array(90).fill("detail").join(" ")} holding hands`;
+  const longPrompt = imageStylePrompt(longSubject, "realistic", "png", true);
+  const ids = browserPromptTokens(tokenizer, longPrompt, longSubject);
+  const decoded = ids.map(
+    (id) => [...words].find(([, value]) => value === id)?.[0],
+  );
+  assert.ok(ids.length <= 75);
+  assert.ok(decoded.includes("two"));
+  assert.ok(decoded.includes("people"));
+  assert.ok(decoded.includes("holding"));
+  assert.ok(decoded.includes("hands"));
+});
+
+test("image complaints are answered without generating an unrelated image", async (t) => {
+  const root = await temporary(t);
+  const complaint =
+    "photo aik bhi percent aisi nai banti jaisa main kehta hun ke iss main ye persons hun ye ladki ho nude main aur apas main ye krain to image banti hay sirf aik ladki ki nude main.";
+  assert.equal(imageFeedbackRequest(complaint), true);
+  assert.equal(
+    imageFeedbackRequest("Why does the image always show only one person?"),
+    true,
+  );
+  assert.equal(
+    imageFeedbackRequest("Generate an image of a cat, not a dog"),
+    false,
+  );
+  assert.equal(imageFeedbackRequest("pic bna sirf aik ladki"), false);
+  assert.equal(imageIntent([{ role: "user", content: complaint }]), null);
+  let calls = 0;
+  const events = await agent(complaint, {
+    config: {
+      workspace: root,
+      imageProvider: "offline",
+      freeChatFetch: () => {
+        calls += 1;
+        throw new Error("Feedback should not reach free chat");
+      },
+    },
+    browserImages: true,
+  });
+  assert.equal(event(events, "tool_start"), undefined);
+  assert.equal(event(events, "image"), undefined);
+  assert.equal(calls, 0);
+  assert.match(text(events), /persons.*tadaad.*action/i);
+  assert.match(text(events), /offline renderer.*schematic/i);
+  assert.match(text(events), /exact prompt/i);
+});
+
+test("offline people scenes show the requested count as a schematic and explain limitations", async (t) => {
+  const root = await temporary(t);
+  const config = {
+    ...getConfig({}),
+    workspace: root,
+    imageProvider: "offline",
+  };
+  const artwork = offlineArtwork("two people holding hands");
+  assert.equal(artwork.subject, "people");
+  assert.equal((artwork.svg.match(/data-person=/g) || []).length, 2);
+  assert.equal(
+    (
+      offlineArtwork("three people standing together").svg.match(
+        /data-person=/g,
+      ) || []
+    ).length,
+    3,
+  );
+  assert.notEqual(artwork.svg, offlineArtwork("two people standing").svg);
+  assert.match(
+    offlineArtwork("two people talking").svg,
+    /data-interaction="talking"/,
+  );
+  assert.deepEqual(offlinePeopleSupport("a girl and a boy talking"), {
+    supported: true,
+    reason: null,
+    count: 2,
+    pose: "talking",
+    interaction: false,
+    schematic: true,
+  });
+  const result = await generateImage({
+    prompt: "two people holding hands",
+    width: 256,
+    height: 256,
+    config,
+  });
+  assert.equal(result.kind, "illustration");
+  assert.equal(result.subject, "people");
+  assert.equal(result.offlineSchematic, true);
+  assert.match(result.note, /schematic.*exact appearance.*interactions/i);
+  assert.equal(
+    (await sharp(await readGeneratedImage(config, result.filename)).metadata())
+      .width,
+    256,
+  );
+  const ambiguous = await generateImage({
+    prompt: "multiple people talking",
+    config,
+  });
+  assert.equal(ambiguous.kind, "unsupported");
+  assert.equal(ambiguous.offlineUnsupported, "count");
+  assert.equal(ambiguous.url, undefined);
+  assert.match(ambiguous.note, /No image was generated/i);
+  const appearance = await generateImage({
+    prompt: "two people including one nude girl",
+    config,
+  });
+  assert.equal(appearance.kind, "unsupported");
+  assert.equal(appearance.offlineUnsupported, "appearance");
+  assert.equal(offlinePeopleSupport("two people, not nude").supported, true);
+});
+
+test("browser fallback and direct Chat report unsupported people scenes without inventing an image", async (t) => {
+  const root = await temporary(t);
+  const prompt = "multiple people talking";
+  const request = browserImageRequest("tool", { prompt }, "roman");
+  assert.match(request.fallbackText, /koi tasveer nahi bani/i);
+  const events = await agent(
+    "Mujhe tasveer banao jis mein kai log baat kar rahe hain",
+    { config: { workspace: root, imageProvider: "offline" } },
+  );
+  assert.equal(event(events, "image").kind, "unsupported");
+  assert.equal(event(events, "image").url, undefined);
+  assert.match(text(events), /koi tasveer nahi bani/i);
+  const handoff = await agent(
+    "Mujhe tasveer banao jis mein kai log baat kar rahe hain",
+    {
+      config: {
+        workspace: root,
+        imageProvider: "auto",
+        imageFetch: () => {
+          throw new Error("Should not call public AI during handoff");
+        },
+      },
+      browserImages: true,
+    },
+  );
+  assert.equal(
+    event(handoff, "image_request").id,
+    event(handoff, "tool_start").id,
+  );
+  assert.equal(event(handoff, "image").kind, "unsupported");
+  assert.match(
+    event(handoff, "image_request").fallbackText,
+    /koi tasveer nahi bani/i,
   );
 });
 
@@ -416,6 +717,46 @@ test("a Pollinations key is detected in auto mode and authenticated stills use a
     /Japanese anime.*Subject: an anime cat/,
   );
   assert.doesNotMatch(decodeURIComponent(requests[1].url.pathname), /No anime/);
+});
+
+test("Cowork keeps description clauses in one people scene instead of splitting them into tasks", async (t) => {
+  const root = await temporary(t);
+  const events = await agent(
+    "Generate an image of two people; they are holding hands",
+    { mode: "agent", config: { workspace: root, imageProvider: "offline" } },
+  );
+  assert.equal(events.filter((item) => item.type === "tool_start").length, 1);
+  assert.match(
+    event(events, "tool_start").args.prompt,
+    /two people; they are holding hands/i,
+  );
+  assert.equal(event(events, "image").subject, "people");
+});
+
+test("configured AI receives translated people counts and interactions without offline substitution", async (t) => {
+  const root = await temporary(t);
+  const bytes = await fixtureImage();
+  const calls = [];
+  const config = {
+    ...getConfig({ POLLINATIONS_API_KEY: "private-image-key" }),
+    workspace: root,
+    imageFetch: async (url) => {
+      calls.push(decodeURIComponent(new URL(String(url)).pathname));
+      return binary(bytes);
+    },
+  };
+  const intent = imageIntent([
+    {
+      role: "user",
+      content:
+        "Mujhe tasveer banao jis mein do log apas mein baat kar rahe hain",
+    },
+  ]);
+  const result = await generateImage({ prompt: intent.prompt, config });
+  assert.equal(result.kind, "ai");
+  assert.match(calls[0], /Subject: two people with each other talking/i);
+  assert.match(calls[0], /Exactly 2 distinct people/i);
+  assert.doesNotMatch(calls[0], /adult|sexual/i);
 });
 
 test("moving animation uses a separate Pollinations GIF model and preserves all frames", async (t) => {

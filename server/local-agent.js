@@ -296,7 +296,10 @@ export async function runLocalAgent({
           ? { changes: result[workspaceChanges] }
           : {}),
       });
-      if (name === "generate_image" && result?.url)
+      if (
+        name === "generate_image" &&
+        (result?.url || result?.kind === "unsupported")
+      )
         emit("image", handoff ? { ...result, toolId: id } : result);
       return result;
     } catch (error) {

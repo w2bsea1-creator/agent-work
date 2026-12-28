@@ -136,14 +136,14 @@ export const definitions = [
     name: "generate_image",
     group: "images",
     description:
-      "Generate an image or animated GIF from a detailed visual description and return a downloadable preview. Realistic photography is the default; use anime or animation style only when requested. Use GIF for moving animation, and PNG for still artwork. Do not claim an AI model was used when the result says offline. No Orbit image quota is applied.",
+      "Generate an image or animated GIF from a detailed visual description and return a downloadable preview. Preserve every requested person, count and interaction. Realistic photography is the default; use anime or animation style only when requested. Use GIF for moving animation, and PNG for still artwork. Do not claim an AI model was used when the result says offline, or that an image was generated when kind is unsupported. No Orbit image quota is applied.",
     parameters: {
       type: "object",
       properties: {
         prompt: {
           type: "string",
           description:
-            "Detailed visual subject, style, colors and composition.",
+            "Detailed visual subject, style, colors and composition. Include the exact people, counts, roles, positions and interactions requested; do not omit them.",
         },
         width: { type: "integer", description: "Optional width in pixels." },
         height: { type: "integer", description: "Optional height in pixels." },

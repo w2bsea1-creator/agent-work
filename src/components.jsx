@@ -749,9 +749,13 @@ function GeneratedImage({ image }) {
         <div>
           <strong>
             {image.kind === "illustration"
-              ? format === "gif"
-                ? "Offline animation"
-                : "Offline illustration"
+              ? image.subject === "people"
+                ? format === "gif"
+                  ? "Offline people animation"
+                  : "Offline people schematic"
+                : format === "gif"
+                  ? "Offline animation"
+                  : "Offline illustration"
               : format === "gif"
                 ? "AI animation"
                 : "AI image"}
@@ -782,6 +786,9 @@ function GeneratedImage({ image }) {
             image.style === "realistic" &&
             format === "png"
               ? " · Not photorealistic"
+              : ""}
+            {image.offlineSchematic
+              ? " · Appearance and interaction may differ"
               : ""}
           </small>
         </div>

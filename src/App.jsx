@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isFolderTextRequest } from "../shared/folder-intent.js";
-import { imageFormat, imageIntent } from "../shared/image-intent.js";
+import {
+  imageFeedbackRequest,
+  imageFormat,
+  imageIntent,
+} from "../shared/image-intent.js";
 import {
   browserImageAvailable,
   generateBrowserImage,
@@ -979,6 +983,7 @@ export default function App() {
     ]);
     const mayGenerate =
       enabled.includes("images") &&
+      !imageFeedbackRequest(value) &&
       !config.imageBackendConfigured &&
       (intent ||
         /\b(?:images?|pictures?|pics?|photos?|illustrations?|artworks?|posters?|logos?|wallpapers?|animations?|gifs?|animate|tasveer|tasvir)\b|تصویر|تصاویر|فوٹو|اینیمیشن|انیمیشن/i.test(
@@ -1103,6 +1108,7 @@ export default function App() {
         job.promise = generateBrowserImage(data.modelPrompt || data.prompt, {
           width: data.width,
           height: data.height,
+          subjectPrompt: data.subjectPrompt,
           signal: controller.signal,
           onProgress: (progress) => {
             if (!controller.signal.aborted)
@@ -1120,7 +1126,7 @@ export default function App() {
         );
         browserJobs.set(data.id, job);
       }
-      if (type === "image" && data.url) {
+      if (type === "image" && (data.url || data.kind === "unsupported")) {
         const job =
           browserJobs.get(data.toolId) ||
           [...browserJobs.values()].find(
@@ -1130,7 +1136,7 @@ export default function App() {
           job.fallback = data;
           return;
         }
-        applyImage(data);
+        if (data.url) applyImage(data);
       }
       if (type === "tool_start")
         updateMessage(chatId, assistantMessage.id, (message) => ({
@@ -1261,14 +1267,17 @@ export default function App() {
           const fallback = {
             ...job.fallback,
             fallback: true,
-            note: "On-device AI was unavailable; an offline illustration was generated instead.",
+            note:
+              job.fallback.kind === "unsupported"
+                ? job.fallback.note
+                : `On-device AI was unavailable. ${job.fallback.note || "An offline illustration was generated instead."}`,
           };
           delete fallback.toolId;
           applyTool({
             ...job.tool,
             result: { ...job.tool.result, fallback: true, note: fallback.note },
           });
-          applyImage(fallback);
+          if (fallback.url) applyImage(fallback);
           applyText(
             request.fallbackText ||
               "Here’s your offline illustration. No AI model was used for this image.",

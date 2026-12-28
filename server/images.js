@@ -12,6 +12,7 @@ import {
 } from "../shared/image-intent.js";
 import {
   gifDimensions,
+  offlinePeopleSupport,
   rasterize,
   renderOffline,
   renderOfflineAnimation,
@@ -45,6 +46,16 @@ function headers(config) {
 
 function dimension(prompt, dimensions) {
   return dimensions || imageDimensions(prompt);
+}
+
+function offlineUnsupportedNote(reason) {
+  if (reason === "count")
+    return "The offline renderer cannot determine how many people to draw. No image was generated; specify the count or use an available AI image model.";
+  if (reason === "limit")
+    return "The offline renderer supports schematic scenes of up to 12 people. No image was generated; use an available AI image model for a larger group.";
+  if (reason === "appearance")
+    return "The offline renderer cannot reproduce the requested nudity or detailed appearance. No image was generated; use an available AI image model for this detail.";
+  return "The offline renderer cannot reproduce this people scene. No image was generated; use an available AI image model.";
 }
 
 function providerError(provider, status) {
@@ -205,7 +216,7 @@ function workflow(prompt, dimensions, model, style) {
     },
     3: {
       class_type: "CLIPTextEncode",
-      inputs: { text: imageNegativePrompt(style), clip: ["1", 1] },
+      inputs: { text: imageNegativePrompt(style, prompt), clip: ["1", 1] },
     },
     4: {
       class_type: "EmptyLatentImage",
@@ -341,7 +352,7 @@ async function comfy(prompt, dimensions, config, signal, fetcher, style) {
 async function automatic(prompt, dimensions, config, signal, fetcher, style) {
   const body = {
     prompt,
-    negative_prompt: imageNegativePrompt(style),
+    negative_prompt: imageNegativePrompt(style, prompt),
     width: dimensions.width,
     height: dimensions.height,
     steps: 25,
@@ -457,11 +468,14 @@ export function browserImageRequest(
   );
   const style = args.style || imageStyle(args.prompt);
   const format = args.format || imageFormat(args.prompt);
+  const offlinePeople = offlinePeopleSupport(args.prompt);
+  const subjectPrompt = imageModelPrompt(args.prompt);
   return {
     id,
     imageId: randomUUID(),
     prompt: args.prompt,
-    modelPrompt: imageStylePrompt(imageModelPrompt(args.prompt), style, format),
+    subjectPrompt,
+    modelPrompt: imageStylePrompt(subjectPrompt, style, format, true),
     style,
     format,
     ...dimensions,
@@ -469,7 +483,19 @@ export function browserImageRequest(
     ...(stepId ? { stepId } : {}),
     successText: imageSuccess({ kind: "ai", style, format }, language),
     fallbackText: imageSuccess(
-      { kind: "illustration", style, format },
+      offlinePeople && !offlinePeople.supported
+        ? {
+            kind: "unsupported",
+            offlineUnsupported: offlinePeople.reason,
+            style,
+            format,
+          }
+        : {
+            kind: "illustration",
+            subject: offlinePeople ? "people" : undefined,
+            style,
+            format,
+          },
       language,
     ),
   };
@@ -690,6 +716,23 @@ export async function generateImage({
         fallbackReason = error.message;
     }
   }
+  const offlinePeople =
+    kind === "illustration" ? offlinePeopleSupport(prompt) : null;
+  if (offlinePeople && !offlinePeople.supported) {
+    return {
+      id: randomUUID(),
+      prompt,
+      width: dimensions.width,
+      height: dimensions.height,
+      provider: "offline",
+      kind: "unsupported",
+      style,
+      format,
+      fallback,
+      offlineUnsupported: offlinePeople.reason,
+      note: offlineUnsupportedNote(offlinePeople.reason),
+    };
+  }
   if (kind === "illustration") {
     output =
       format === "gif"
@@ -731,12 +774,14 @@ export async function generateImage({
     style,
     format,
     fallback,
+    ...(output?.subject === "people" ? { subject: "people" } : {}),
+    ...(output?.people?.supported ? { offlineSchematic: true } : {}),
     note: fallback
       ? fallbackReason
-        ? `The AI image service was unavailable. ${fallbackReason} An offline ${format === "gif" ? "animation" : "illustration"} was generated instead.`
-        : `The AI image service was unavailable; an offline ${format === "gif" ? "animation" : "illustration"} was generated instead.`
+        ? `The AI image service was unavailable. ${fallbackReason} An offline ${format === "gif" ? "animation" : "illustration"} was generated instead.${output?.people?.supported ? " People are shown as a schematic only; exact appearance, clothing and interactions may not match." : ""}`
+        : `The AI image service was unavailable; an offline ${format === "gif" ? "animation" : "illustration"} was generated instead.${output?.people?.supported ? " People are shown as a schematic only; exact appearance, clothing and interactions may not match." : ""}`
       : kind === "illustration"
-        ? `Created locally as a procedural ${format === "gif" ? "animation" : "illustration"}; no AI model was used.`
+        ? `Created locally as a procedural ${format === "gif" ? "animation" : "illustration"}; no AI model was used.${output?.people?.supported ? " People are shown as a schematic only; exact appearance, clothing and interactions may not match." : ""}`
         : format === "gif"
           ? "Created as an animated GIF with an AI model."
           : "Created with an image model.",
@@ -744,6 +789,28 @@ export async function generateImage({
 }
 
 export function imageSuccess(result, language = "english") {
+  if (result.kind === "unsupported") {
+    if (language === "urdu")
+      return result.offlineUnsupported === "count"
+        ? "آف لائن رینڈرر لوگوں کی واضح تعداد نہیں سمجھ سکا، اس لیے کوئی تصویر نہیں بنی۔ کتنے لوگ ہونے چاہئیں بتائیں یا دستیاب AI امیج ماڈل استعمال کریں۔"
+        : result.offlineUnsupported === "limit"
+          ? "آف لائن رینڈرر 12 سے زیادہ لوگوں کا خاکہ نہیں بنا سکتا، اس لیے کوئی تصویر نہیں بنی۔ بڑے گروپ کے لیے دستیاب AI امیج ماڈل استعمال کریں۔"
+          : "آف لائن رینڈرر مطلوبہ ظاہری تفصیل یا برہنگی درست طریقے سے نہیں بنا سکتا، اس لیے کوئی تصویر نہیں بنی۔ اس تفصیل کے لیے دستیاب AI امیج ماڈل استعمال کریں۔";
+    if (language === "roman")
+      return result.offlineUnsupported === "count"
+        ? "Offline renderer logon ki clear tadaad nahi samajh saka, is liye koi tasveer nahi bani. Kitne log chahiye batayein ya available AI image model use karein."
+        : result.offlineUnsupported === "limit"
+          ? "Offline renderer 12 se zyada logon ka schematic nahi bana sakta, is liye koi tasveer nahi bani. Bade group ke liye available AI image model use karein."
+          : "Offline renderer requested appearance ya nudity ko accurately nahi bana sakta, is liye koi tasveer nahi bani. Is detail ke liye available AI image model use karein.";
+    return offlineUnsupportedNote(result.offlineUnsupported);
+  }
+  if (result.subject === "people" && result.kind === "illustration") {
+    if (language === "urdu")
+      return "یہ آف لائن خاکہ ہے، AI سے نہیں بنا؛ لوگوں کی تعداد دکھائی گئی ہے، لیکن ظاہری تفصیل، لباس یا تعامل بالکل میل نہیں کھا سکتے۔";
+    if (language === "roman")
+      return "Yeh offline schematic hai, AI se nahi bana. Logon ki tadaad dikhayi gayi hai, lekin exact appearance, kapde ya interaction match nahi ho sakte.";
+    return "This is an offline schematic, not AI or a photograph. The requested person count is shown, but exact appearance, clothing and interactions may not match.";
+  }
   if (language === "urdu")
     return result.format === "gif"
       ? result.kind === "illustration"
@@ -767,6 +834,14 @@ export function imageSuccess(result, language = "english") {
     : result.kind === "illustration"
       ? "Here’s your offline illustration. No AI model was used for this image; it is not photorealistic."
       : "Here’s your generated image.";
+}
+
+export function imageFeedback(language = "english") {
+  if (language === "urdu")
+    return "آپ کی تفصیل کے مطابق افراد، تعداد اور ان کا تعامل ایک ہی منظر میں ہونا چاہیے۔ اگر نتیجہ صرف ایک شخص دکھائے تو وہ درست نہیں ہے۔ Orbit اب تفصیل کو امیج ماڈل تک بھیجتا ہے، لیکن ماڈل ہر تفصیل کی ضمانت نہیں دے سکتا۔ آف لائن رینڈرر صرف خاکہ بنا سکتا ہے؛ واضح تعداد نہ ہو یا مطلوبہ ظاہری تفصیل آف لائن ممکن نہ ہو تو تصویر نہیں بناتا۔ اصل پرامپٹ بھیج دیں تاکہ میں دیکھ سکوں کون سی تفصیل چھوٹ رہی ہے۔";
+  if (language === "roman")
+    return "Aapki description ke mutabiq persons, unki tadaad aur aapas ka action ek hi scene mein hona chahiye. Agar sirf ek shakhs dikh raha hai, woh sahi nahi hai. Orbit ab ye details image model tak bhejta hai, lekin model har detail ki guarantee nahi de sakta. Offline renderer sirf schematic bana sakta hai; clear count na ho ya requested appearance offline possible na ho to image nahi banata. Exact prompt bhej dein taake main dekh sakoon kaunsi detail chhoot rahi hai.";
+  return "The requested people, count and interaction should appear in the same scene; showing only one person is not correct. Orbit now passes those details to the image model, but models cannot guarantee every detail. The offline renderer can only make a schematic, and it will not generate an image when the count or requested appearance cannot be represented. Send the exact prompt so I can check which detail was lost.";
 }
 
 export function imageCapability(language = "english", restriction = false) {
