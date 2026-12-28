@@ -206,10 +206,10 @@ export function ConfigModal({
   return (
     <Modal title="Make Orbit yours." onClose={onClose}>
       <p className="modal-intro">
-        Orbit’s local agent can plan tasks and run real workspace tools without
-        a model. It asks before overwriting existing files or running
-        unrestricted commands. Connect Claude or another OpenAI-compatible model
-        for open-ended AI chat and more complex reasoning.
+        Orbit can answer chat questions without setup. General public chat can
+        use Pollinations’ free AI service; workspace tools run locally and ask
+        before risky changes. A dedicated Claude or OpenAI-compatible model is
+        optional.
       </p>
       <div className="model-card">
         <div className="model-card-heading">
@@ -222,7 +222,9 @@ export function ConfigModal({
               <small>
                 {config?.mode === "live"
                   ? config.model
-                  : "Optional — local agent is active"}
+                  : config?.freeChat
+                    ? "Optional — free public chat is enabled"
+                    : "Optional — local agent is active"}
               </small>
             </div>
           </div>
@@ -230,13 +232,17 @@ export function ConfigModal({
             className={`status-pill ${config?.mode === "live" ? "live" : "local"}`}
           >
             <i />
-            {config?.mode === "live" ? "Configured" : "Local agent"}
+            {config?.mode === "live"
+              ? "Configured"
+              : config?.freeChat
+                ? "Free AI"
+                : "Local agent"}
           </span>
         </div>
         <p>
-          Copy <code>.env.example</code> to <code>.env</code>, add your own key
-          on the server, then restart Orbit. Keys stay on the server and are
-          never sent to the browser.
+          No setup is needed for free public chat. For a dedicated provider, an
+          administrator can add a key on the server and restart Orbit. Keys stay
+          on the server and are never sent to the browser.
         </p>
         <div className="provider-options" aria-label="Model provider">
           <button
@@ -321,10 +327,11 @@ export function ConfigModal({
           to enable it; public GitHub access works without a token.
         </p>
         <p className="config-note">
-          Opening a folder sends only eligible text files to this Orbit server
-          for tools to work on. Direct browser access is optional; imported
-          copies can be downloaded. A configured AI model may receive file
-          contents when you ask the agent to use them.
+          Free chat sends only public conversational text to Pollinations; it
+          excludes workspace requests, attachments, credentials and obvious
+          private details. The service is rate-limited and may be unavailable.
+          Opening a folder sends eligible files only to this Orbit server; a
+          configured AI model may receive file contents when requested.
         </p>
         {config?.workspacePersistent === false && (
           <p className="config-note">

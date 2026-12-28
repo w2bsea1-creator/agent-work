@@ -122,6 +122,7 @@ export default function App() {
     mode: "local",
     provider: "local",
     model: "gpt-4o-mini",
+    freeChat: true,
     tools: defaultTools,
     workspace: "workspace",
     workspacePersistent: true,
@@ -250,7 +251,9 @@ export default function App() {
           )
       : config.mode === "live"
         ? config.model
-        : "Local agent";
+        : mode === "chat" && config.freeChat
+          ? "Free AI"
+          : "Local agent";
   const pendingApproval = messages
     .findLast((message) => message.status === "paused")
     ?.approvals?.find((approval) => !approval.decision && approval.token);
@@ -1455,11 +1458,13 @@ export default function App() {
               <p>
                 {config.mode === "live"
                   ? "Open-ended AI is available."
-                  : "Add a model for open-ended AI."}
+                  : config.freeChat
+                    ? "Chat works without setup."
+                    : "Workspace tools are ready."}
               </p>
             </div>
             <button type="button" onClick={() => setConfigOpen(true)}>
-              {config.mode === "live" ? "Manage model" : "Connect model"}{" "}
+              {config.mode === "live" ? "Manage model" : "Model options"}{" "}
               <ArrowUpRight size={15} />
             </button>
           </div>
@@ -1551,7 +1556,9 @@ export default function App() {
                 ? "Claude"
                 : config.mode === "live"
                   ? "AI model"
-                  : "Local agent"}
+                  : mode === "chat" && config.freeChat
+                    ? "Free AI"
+                    : "Local agent"}
               <ChevronDown size={13} />
             </button>
             <IconButton
@@ -1916,7 +1923,9 @@ export default function App() {
                     <span className="tiny-dot" />{" "}
                     {config.mode === "live"
                       ? "AI model configured."
-                      : "Local agent · Real tools, ready to work."}
+                      : mode === "chat" && config.freeChat
+                        ? "Free AI · No setup needed."
+                        : "Local agent · Real tools, ready to work."}
                   </span>
                   <span>
                     Orbit can make mistakes.{" "}

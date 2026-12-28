@@ -50,6 +50,11 @@ export function getConfig(env = process.env) {
       key || customBase ? (anthropic ? "anthropic" : "openai") : "local",
     anthropicVersion: env.ANTHROPIC_VERSION || "2023-06-01",
     live: Boolean(key || customBase),
+    freeChat: !["false", "0", "off", "no"].includes(
+      String(env.ORBIT_FREE_CHAT || "true")
+        .trim()
+        .toLowerCase(),
+    ),
     searchKey: env.TAVILY_API_KEY || "",
     githubToken: env.GITHUB_TOKEN || "",
     allowShell: env.AGENT_ALLOW_SHELL === "true" && !serverless,
@@ -88,6 +93,7 @@ export function publicConfig(config) {
     mode: config.live ? "live" : "local",
     provider: config.provider || (config.live ? "openai" : "local"),
     model: config.model,
+    freeChat: Boolean(config.freeChat),
     workspace:
       config.workspaceLabel || path.basename(config.workspace) || "workspace",
     workspacePersistent: !config.serverless,

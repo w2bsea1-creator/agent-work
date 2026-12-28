@@ -51,6 +51,42 @@ test("the screenshot prompt gets a Roman Urdu Avengers answer without a model or
   }
 });
 
+test("general Avengers requests with greetings and Roman Urdu spellings answer offline", async () => {
+  for (const prompt of [
+    "hello mujhe avengers ke bare mai bta",
+    "hello mujhe avengers ke bare mai bta?",
+    "mujhe avengers ke bare mai bta",
+    "avengers ke bare mein batao",
+    "avengers",
+  ]) {
+    let called = false;
+    const events = await local(prompt, {
+      enabled: [],
+      config: {
+        freeChatFetch: async () => {
+          called = true;
+          throw new Error("should not call");
+        },
+      },
+    });
+    const text = answer(events);
+    assert.match(text, /Avengers/);
+    assert.match(text, /Nick Fury/);
+    assert.match(text, /Iron Man/);
+    assert.match(text, /2012/);
+    assert.match(
+      text,
+      /https:\/\/www\.marvel\.com\/teams-and-groups\/avengers\/on-screen/,
+    );
+    assert.doesNotMatch(text, /Settings|configure|verify nahi/i);
+    assert.equal(called, false);
+  }
+  const english = curatedKnowledge("Tell me about the Avengers");
+  assert.match(english, /are Marvel’s superhero team/);
+  const urdu = curatedKnowledge("ایونجرز کے بارے میں بتاؤ");
+  assert.match(urdu, /مارول/);
+});
+
 test("English and Urdu requests receive matching Avengers responses", () => {
   const english = curatedKnowledge("Tell me about Avengers: Doomsday");
   assert.match(english, /is a Marvel Studios superhero film/);
@@ -77,8 +113,35 @@ test("Avengers follow-up questions use conversation context", async () => {
   assert.match(answer(events), /Kahani/);
 });
 
+test("Avengers film follow-ups distinguish the team, individual films, and unrelated subjects", () => {
+  const history = [
+    { role: "user", content: "hello mujhe avengers ke bare mai bta" },
+    { role: "assistant", content: "Avengers" },
+    { role: "user", content: "cast batao" },
+  ];
+  assert.match(curatedKnowledge("cast batao", history), /Asli team/);
+  assert.match(
+    curatedKnowledge("Tell me about Avengers: Endgame"),
+    /remaining Avengers/,
+  );
+  assert.match(
+    curatedKnowledge("Avengers Infinity War ke bare mein batao"),
+    /Thanos/,
+  );
+  assert.match(
+    curatedKnowledge("Tell me about Avengers: Secret Wars"),
+    /December 17, 2027/,
+  );
+  assert.equal(curatedKnowledge("Tell me about Pakistan", history), null);
+  assert.equal(curatedKnowledge("Create a website about Avengers"), null);
+});
+
 test("knowledge queries extract public topics without sending the whole prompt", () => {
   assert.equal(knowledgeQuery(screenshotPrompt), "avengers dooms day");
+  assert.equal(
+    knowledgeQuery("hello mujhe avengers ke bare mai bta"),
+    "avengers",
+  );
   assert.equal(
     knowledgeQuery("Tell me about Albert Einstein"),
     "Albert Einstein",
@@ -145,7 +208,7 @@ test("public reference lookup is bounded and safely formats external text", asyn
 
 test("reference failures are honest and respect the Web toggle", async () => {
   const failed = await local("Tell me about an unknown topic", {
-    config: { referenceFetch: async () => ({ ok: false }) },
+    config: { freeChat: false, referenceFetch: async () => ({ ok: false }) },
   });
   assert.match(answer(failed), /couldn’t verify/i);
   assert.equal(
@@ -156,6 +219,7 @@ test("reference failures are honest and respect the Web toggle", async () => {
   const disabled = await local("Tell me about Albert Einstein", {
     enabled: [],
     config: {
+      freeChat: false,
       referenceFetch: async () => {
         called = true;
         return { ok: false };

@@ -9,6 +9,11 @@ import {
   unavailableKnowledge,
 } from "./knowledge.js";
 import {
+  freeChatAnswer,
+  freeChatEligible,
+  freeChatUnavailable,
+} from "./free-chat.js";
+import {
   conversational,
   PlanTracker,
   planTasks,
@@ -40,6 +45,7 @@ const website = `<!doctype html>
 
 const help = `### What I can do
 
+- **Chat** — answer questions and explain topics in your language; general public chat can use a free AI service without setup.
 - **Files** — list, read, create, edit, and summarize workspace files.
 - **Terminal** — run safe commands and project checks.
 - **GitHub** — look up public repositories, issues, and pull requests.
@@ -47,9 +53,10 @@ const help = `### What I can do
 - **Planning** — break work into steps and show progress as it happens.
 - **Approvals** — ask before overwriting an existing file or running an unrestricted command.
 
-The local agent runs real tools without a model. Connect an AI model in Settings for open-ended conversations and more complex reasoning.`;
+Workspace tools run locally. You can also choose an optional dedicated AI model in Settings.`;
 
-const generic = `I can plan workspace tasks, show progress, run real tools, and ask before risky changes. Try “list files”, “read README.md”, “create a file called notes.txt”, or “build a website”. For open-ended AI conversation, connect a model in Settings.`;
+const generic = `I can help with questions, explanations, and workspace tasks. Tell me what you’d like to know or do, and I’ll answer directly when I can.`;
+const freeChatState = { cache: new Map(), cooldownUntil: 0 };
 
 function attachmentPath(prompt) {
   const match = prompt.match(/Attached files?:\s*`([^`]+)`/i);
@@ -275,11 +282,21 @@ export async function runLocalAgent({
 
   if (/^(hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(mainPrompt)) {
     return text(
-      "Hello! I’m Orbit, your workspace agent. Tell me what you want to build, inspect, or run, and I’ll use the available tools to help.",
+      mode === "chat"
+        ? "Hello! I’m Orbit. What would you like to talk about or learn?"
+        : "Hello! I’m Orbit, your workspace agent. Tell me what you want to build, inspect, or run, and I’ll use the available tools to help.",
     );
   }
-  if (/^(thanks|thank you|thankyou)[!.?\s]*$/i.test(mainPrompt))
-    return text("You’re welcome! Let me know what you’d like to do next.");
+  if (/^(?:salam|salaam|assalamualaikum|aoa)[!.?\s]*$/i.test(mainPrompt))
+    return text(
+      "Walaikum Assalam! Main Orbit hoon. Aap kis cheez ke bare mein baat karna chahte hain?",
+    );
+  if (/^(thanks|thank you|thankyou|shukriya)[!.?\s]*$/i.test(mainPrompt))
+    return text(
+      responseLanguage(mainPrompt) === "roman"
+        ? "Aapka shukriya! Aur kis cheez mein madad chahiye?"
+        : "You’re welcome! Let me know what you’d like to do next.",
+    );
   if (
     /^(?:help|features|tools|functions)[!.?\s]*$|\b(what can you do|who are you)\b/i.test(
       mainPrompt,
@@ -290,16 +307,28 @@ export async function runLocalAgent({
   if (calculation) return text(calculation);
   const known = curatedKnowledge(mainPrompt, messages);
   if (known) return text(known);
-  if (knowledgeQuery(mainPrompt)) {
-    if (available("web")) {
-      const reference = await referenceAnswer(mainPrompt, {
-        signal,
-        fetcher: config.referenceFetch,
-      });
-      if (reference) return text(reference);
-    }
-    return text(unavailableKnowledge(mainPrompt));
+  const query = knowledgeQuery(mainPrompt);
+  if (query && available("web")) {
+    const reference = await referenceAnswer(mainPrompt, {
+      signal,
+      fetcher: config.referenceFetch,
+    });
+    if (reference) return text(reference);
   }
+  if (
+    mode === "chat" &&
+    config.freeChat &&
+    freeChatEligible(messages, mainPrompt)
+  ) {
+    const generated = await freeChatAnswer(messages, {
+      prompt: mainPrompt,
+      signal,
+      fetcher: config.freeChatFetch,
+      state: config.freeChatState || freeChatState,
+    });
+    if (generated) return text(generated);
+  }
+  if (query) return text(unavailableKnowledge(mainPrompt));
 
   const tasks = splitTasks(mainPrompt).filter(Boolean);
   if (!tasks.length && attached) tasks.push("read the attached file");
@@ -316,9 +345,11 @@ export async function runLocalAgent({
           ? "Workspace tasks aur tools chalane ke liye **Cowork** mode select karein. Chat mein main simple sawalon aur planning mein madad kar sakta hoon."
           : "Switch to **Cowork** mode to run workspace tasks and tools. I can still help with simple questions and planning in Chat mode.",
       );
+    if (config.freeChat && freeChatEligible(messages, mainPrompt))
+      return text(freeChatUnavailable(responseLanguage(mainPrompt)));
     return text(
       responseLanguage(mainPrompt) === "roman"
-        ? "Main abhi local agent hoon; files aur workspace tasks chala sakta hoon. Open-ended AI jawab ke liye Settings mein Claude ya koi aur model configure karein."
+        ? "Is sawal ka jawab abhi verify nahi ho saka. Main bina tasdeeq jawab nahi dunga; aap isi sawal ko dobara bhej sakte hain."
         : generic,
     );
   }
